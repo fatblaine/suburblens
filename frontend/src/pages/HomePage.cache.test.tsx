@@ -8,13 +8,11 @@ import { publicKey } from '../lib/queryPolicy'
 
 const fixture = vi.hoisted(() => ({ desktop: true, error: false }))
 const popular = Array.from({ length: 4 }, (_, i) => ({
-  sal_code: `1000${i}`, sal_name: `Test suburb ${i}`, state_name: 'New South Wales', gccsa_name: 'Greater Sydney', view_count: 10 - i,
+  salCode: `1000${i}`, salName: `Test suburb ${i}`, stateName: 'New South Wales', gccsaName: 'Greater Sydney', viewCount: 10 - i,
 }))
 
 vi.mock('../lib/useMediaQuery', () => ({ SM_UP: '', useMediaQuery: () => fixture.desktop }))
-vi.mock('../lib/supabase', () => ({ supabase: { from: () => ({ select: () => ({ order: () => ({ limit: () => ({
-  abortSignal: async () => ({ data: popular, error: fixture.error ? new Error('offline') : null }),
-}) }) }) }) } }))
+vi.mock('../lib/supabase', () => ({ supabase: { from: () => { throw new Error('Homepage reads must use the public API') } } }))
 vi.mock('../components/SearchBox', () => ({ default: () => <div>Search</div> }))
 vi.mock('../components/AgentChat', () => ({ default: () => null }))
 vi.mock('../components/AuthBadge', () => ({ default: () => null }))
@@ -29,6 +27,8 @@ function renderHome() {
   const client = createPublicQueryClient()
   const fetcher = vi.fn(async (input: string) => {
     const url = new URL(input, 'https://example.test')
+    if (url.pathname.endsWith('/popular'))
+      return { ok: !fixture.error, status: fixture.error ? 500 : 200, json: async () => popular }
     const data = url.pathname.endsWith('/tenure/batch')
       ? url.searchParams.getAll('salCodes').map(salCode => ({ salCode, tenure: { rent: years, mortgage: years, outright: years } }))
       : url.pathname.endsWith('/language') ? { y2021: { languages: [] } } : {}
@@ -39,12 +39,13 @@ function renderHome() {
   return { client, fetcher, dispose: () => { view.unmount(); client.clear() } }
 }
 
-it('desktop makes one tenure batch and three side-profile requests without a single-tenure duplicate', async () => {
+it('desktop shares one public leaderboard, one tenure batch and three side-profile requests', async () => {
   const { client, fetcher, dispose } = renderHome()
   await waitFor(() => expect(screen.getByText('View details →')).toBeInTheDocument())
-  expect(fetcher).toHaveBeenCalledTimes(4)
+  expect(fetcher).toHaveBeenCalledTimes(5)
+  expect(fetcher.mock.calls.filter(([url]) => url.includes('/popular?'))).toHaveLength(1)
   expect(fetcher.mock.calls.filter(([url]) => url.includes('/tenure?'))).toHaveLength(0)
-  for (const suburb of popular) expect(client.getQueryData(publicKey('suburb-tenure', suburb.sal_code))).toBeDefined()
+  for (const suburb of popular) expect(client.getQueryData(publicKey('suburb-tenure', suburb.salCode))).toBeDefined()
   dispose()
 })
 
@@ -52,7 +53,8 @@ it('mobile does not fetch hidden desktop cards', async () => {
   fixture.desktop = false
   const { fetcher, dispose } = renderHome()
   await screen.findByText('Test suburb 0')
-  expect(fetcher).not.toHaveBeenCalled()
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  expect(fetcher.mock.calls[0][0]).toContain('/api/suburbs/popular?')
   dispose()
 })
 

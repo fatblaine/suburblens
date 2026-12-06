@@ -294,23 +294,9 @@ export interface PopularSuburb extends SuburbSearchResult {
 export function usePopularSuburbs(limit = 8) {
     return useQuery<PopularSuburb[]>({
         queryKey: publicKey('popular-suburbs', limit),
-        queryFn: async ({ signal }) => {
-            const { data, error } = await supabase
-                .from('v_popular_suburbs')
-                .select('sal_code, sal_name, state_name, gccsa_name, view_count')
-                .order('view_count', { ascending: false })
-                .limit(limit)
-                .abortSignal(signal)
-            if (error) throw error
-
-            return (data ?? []).map(r => ({
-                salCode: r.sal_code as string,
-                salName: r.sal_name as string,
-                stateName: r.state_name as string,
-                gccsaName: r.gccsa_name as string,
-                viewCount: r.view_count as number,
-            }))
-        },
+        queryFn: async ({ signal }) => (await fetchJson<PopularSuburb[]>(
+            '/api/suburbs/popular', 'Failed to fetch popular suburbs', signal,
+        )).slice(0, Math.min(8, Math.max(0, limit))),
         ...CACHE_POLICY.popular,
         retry: 0,
     })
