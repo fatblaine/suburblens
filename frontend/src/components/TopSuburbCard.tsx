@@ -9,6 +9,7 @@ import {
 import { COLORS } from '../lib/theme'
 import { trendTag, stateAndPostcode, shortSuburbName } from '../lib/trend'
 import { track } from '../lib/analytics'
+import type { TenureResponse } from '../types/api'
 
 const YEARS = [
   { key: 'y2011', label: '2011' },
@@ -48,13 +49,19 @@ function Stat({ label, shortLabel, value, note, shortNote, noteClass = 'text-mut
 // The #1 most-viewed suburb of the last 30 days, as a preview of what a
 // profile contains. Shares the popular-suburbs query with PopularSuburbs and
 // MostViewedSection (same key), so the list itself costs no extra request;
-// the four detail queries reuse the same cache entries the profile page uses.
-export default function TopSuburbCard() {
+// tenure comes from the homepage's single batch; other profiles share detail keys.
+export default function TopSuburbCard({ tenureData, tenureLoading, tenureError }: {
+  tenureData?: TenureResponse
+  tenureLoading: boolean
+  tenureError: boolean
+}) {
   const { data: popular, isLoading: popularLoading } = usePopularSuburbs(8)
   const top = popular?.[0]
   const code = top?.salCode
 
-  const tenure = useSuburbTenure(code)
+  // One controlled fallback on batch failure, never a concurrent cold single.
+  const fallback = useSuburbTenure(code, tenureError && !tenureData)
+  const tenure = { data: tenureData ?? (tenureError ? fallback.data : undefined), isLoading: tenureLoading || fallback.isLoading }
   const language = useSuburbLanguage(code)
   const education = useSuburbEducation(code)
   const distances = useSuburbDistances(code)

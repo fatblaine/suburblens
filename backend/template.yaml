@@ -1,6 +1,12 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 
+Parameters:
+  PublicDataRevision:
+    Type: String
+    Default: '2026-12-06'
+    Description: Public data cache revision; match VITE_PUBLIC_DATA_REVISION on the frontend.
+
 Globals:
   Function:
     Runtime: dotnet10
@@ -16,6 +22,9 @@ Globals:
         DB_URL_SSM_PARAM: /suburblens/supabase-db-url
         REDIS_SSM_PARAM: /suburblens/redis-connection
         HEATMAP_CACHE_TTL_SECONDS: '86400'
+        PUBLIC_BROWSER_CACHE_TTL_SECONDS: '3600'
+        PUBLIC_DATA_REVISION: !Ref PublicDataRevision
+        CACHE_ENVIRONMENT: !Ref AWS::StackName
 
 Resources:
   SuburbLensApi:
