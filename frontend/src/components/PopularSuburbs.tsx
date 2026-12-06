@@ -34,7 +34,7 @@ export default function PopularSuburbs({ selected, onSelect }: PopularSuburbsPro
   // view, or empty in the first days after launch). While the request is still
   // in flight we reserve the row's height with a skeleton, so the map card and
   // everything below it never jump down when the pills arrive.
-  if (isError || (!isLoading && !data?.length)) return null
+  if ((!data && isError) || (!isLoading && !data?.length)) return null
 
   return (
     <section className="mt-4 flex items-center gap-2.5">

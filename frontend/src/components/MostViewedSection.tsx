@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom'
-import { usePopularSuburbs, useSuburbTenureBatch } from '../api/suburbs'
-import type { SuburbSearchResult } from '../types/api'
+import { usePopularSuburbs } from '../api/suburbs'
+import type { SuburbSearchResult, TenureResponse } from '../types/api'
 import { trendTag, stateAndPostcode, shortSuburbName } from '../lib/trend'
 
 interface Props {
+  tenureData?: TenureResponse[]
   /** Suburbs already in the search box: their + button shows as added. */
   selected: SuburbSearchResult[]
   /** Adds a suburb to the search box at the top of the page. */
@@ -46,14 +47,13 @@ function AddButton({ row, onAdd, className = '' }: { row: Row; onAdd: () => void
 // Rendered from the sm breakpoint up only (HomePage): on phones the popular
 // pills already cover it. The card opens the profile and the + button feeds
 // the search box, so the guide never starts a flow of its own.
-export default function MostViewedSection({ selected, onAdd }: Props) {
+export default function MostViewedSection({ selected, onAdd, tenureData }: Props) {
   const { data: popular, isError } = usePopularSuburbs(8)
   const top = (popular ?? []).slice(0, 4)
-  const tenure = useSuburbTenureBatch(top.map(s => s.salCode))
 
-  if (isError || (popular && top.length === 0)) return null
+  if ((!popular && isError) || (popular && top.length === 0)) return null
 
-  const bySal = new Map((tenure.data ?? []).map(t => [t.salCode, t]))
+  const bySal = new Map((tenureData ?? []).map(t => [t.salCode, t]))
 
   const rows: Row[] = top.map((s, i) => {
     const t = bySal.get(s.salCode)

@@ -13,6 +13,7 @@ import type { SuburbSearchResult } from '../types/api'
 import { track } from '../lib/analytics'
 import { isNativeApp } from '../lib/platform'
 import { useMediaQuery, SM_UP } from '../lib/useMediaQuery'
+import { usePopularSuburbs, useSuburbTenureBatch } from '../api/suburbs'
 
 const CHROME_STORE_URL =
   'https://chromewebstore.google.com/detail/suburblens/ipibeapbfhilcffdbaeihcholjjdchej'
@@ -35,6 +36,9 @@ export default function HomePage() {
   const [selected, setSelected] = useState<SuburbSearchResult[]>([])
   const navigate = useNavigate()
   const smUp = useMediaQuery(SM_UP)
+  const popular = usePopularSuburbs(8)
+  const tenure = useSuburbTenureBatch(smUp ? (popular.data ?? []).slice(0, 4).map(s => s.salCode) : [])
+  const topTenure = tenure.data?.find(t => t.salCode === popular.data?.[0]?.salCode)
 
   function handleAdd(suburb: SuburbSearchResult) {
     setSelected(prev =>
@@ -53,8 +57,6 @@ export default function HomePage() {
   }
 
   function handleNearby() {
-    // 只有 1 个 suburb 时才会调用，直接取第一个
-    // nearby=1 告诉详情页默认展开周边列表
     navigate(`/suburb/${selected[0].salCode}?nearby=1`)
   }
 
@@ -148,13 +150,13 @@ export default function HomePage() {
             pills under the search already list the same suburbs. */}
         {smUp && (
           <div className="flex-[1_1_400px] min-w-0">
-            <TopSuburbCard />
+            <TopSuburbCard tenureData={topTenure} tenureLoading={tenure.isLoading} tenureError={tenure.isError} />
           </div>
         )}
       </section>
 
       {/* ── Level 2 · Guide ────────────────────────────── */}
-      {smUp && <MostViewedSection selected={selected} onAdd={handleAdd} />}
+      {smUp && <MostViewedSection selected={selected} onAdd={handleAdd} tenureData={tenure.data} />}
 
       {/* Map */}
       <section aria-labelledby="map-title" className="reveal max-w-[1240px] mx-auto px-4 sm:px-8 py-6 sm:py-8">

@@ -84,6 +84,9 @@ if (!string.IsNullOrWhiteSpace(redisConn))
 
 var heatmapTtl = TimeSpan.FromSeconds(
     builder.Configuration.GetValue("HEATMAP_CACHE_TTL_SECONDS", 86400));
+var publicBrowserTtl = Math.Clamp(builder.Configuration.GetValue("PUBLIC_BROWSER_CACHE_TTL_SECONDS", 3600), 0, 86400);
+var dataRevision = builder.Configuration["PUBLIC_DATA_REVISION"] ?? PublicCachePolicy.DefaultRevision;
+var cacheEnvironment = builder.Configuration["CACHE_ENVIRONMENT"] ?? builder.Environment.EnvironmentName;
 
 // CORS
 builder.Services.AddCors(options =>
@@ -104,7 +107,7 @@ builder.Services.AddCors(options =>
         .AllowAnyHeader());
 });
 
-// Swagger (开发环境)
+// Development-only API documentation.
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -113,6 +116,16 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 app.UseCors();
+app.Use(async (http, next) =>
+{
+    http.Response.OnStarting(() =>
+    {
+        var header = PublicCachePolicy.HeaderFor(http.Request.Method, http.Request.Path.Value ?? "", http.Response.StatusCode, publicBrowserTtl);
+        if (header is not null) http.Response.Headers.CacheControl = header;
+        return Task.CompletedTask;
+    });
+    await next(http);
+});
 
 // Any unhandled exception (e.g. a DB outage) → application/problem+json 500
 // instead of a raw stack trace. Explicit Results.NotFound/BadRequest are unaffected.
@@ -234,7 +247,6 @@ app.MapGet("/api/suburbs/{salCode}/nearby", async (IDbConnection db, string salC
 {
     if (limit < 1 || limit > 10) limit = 5;
 
-    // 先确认目标 suburb 存在
     var target = await db.QuerySingleOrDefaultAsync<SuburbSearchResult>(@"
         SELECT sal_code AS SalCode, sal_name AS SalName,
                state_name AS StateName, gccsa_name AS GccsaName
@@ -245,7 +257,7 @@ app.MapGet("/api/suburbs/{salCode}/nearby", async (IDbConnection db, string salC
     if (target is null)
         return Results.NotFound(new { error = $"Suburb not found: {salCode}" });
 
-    // 用子查询直接引用目标的 centroid，避免 text 转换导致的格式问题
+    // Keep centroid geometry in SQL to avoid lossy text conversions.
     var nearby = await db.QueryAsync<NearbySuburbResult>(@"
         SELECT
             g.sal_code   AS SalCode,
@@ -588,7 +600,7 @@ app.MapGet("/api/suburbs/{salCode}/education", async (IDbConnection db, string s
 // housing mix — 2021 ABS GCP G36 at the user-facing SAL level. Unlike the
 // cross-year profiles above, this is a suburb-level snapshot and needs no SA2 bridge.
 app.MapGet("/api/suburbs/{salCode}/housing-mix", async (
-    IDbConnection db, HttpContext http, string salCode) =>
+    IDbConnection db, string salCode) =>
 {
     var row = await db.QueryFirstOrDefaultAsync<HousingMixRow>(@"
         SELECT
@@ -617,8 +629,6 @@ app.MapGet("/api/suburbs/{salCode}/housing-mix", async (
 
     if (row is null)
         return Results.NotFound(new { error = $"Housing mix data not available for: {salCode}" });
-
-    http.Response.Headers.CacheControl = "public, max-age=86400";
 
     return Results.Ok(new HousingMixResponse(
         SalCode: row.SalCode,
@@ -718,7 +728,7 @@ app.MapGet("/api/suburbs/{salCode}/crime", async (IDbConnection db, string salCo
 // density — SAL-level usual-resident population per km2 (gross density over the
 // suburb's total ABS area), with a within-city percentile so the raw number has
 // a reference. Computed in v_population_density / v_density_benchmark.
-app.MapGet("/api/suburbs/{salCode}/density", async (IDbConnection db, HttpContext http, string salCode) =>
+app.MapGet("/api/suburbs/{salCode}/density", async (IDbConnection db, string salCode) =>
 {
     var row = await db.QueryFirstOrDefaultAsync<DensityRow>(@"
         SELECT d.sal_code AS SalCode, d.sal_name AS SalName,
@@ -738,8 +748,6 @@ app.MapGet("/api/suburbs/{salCode}/density", async (IDbConnection db, HttpContex
 
     if (row is null || row.PersonsPerSqkm is null)
         return Results.NotFound(new { error = $"Density data not available for: {salCode}" });
-
-    http.Response.Headers.CacheControl = "public, max-age=86400";
 
     return Results.Ok(new DensityResponse(
         SalCode: row.SalCode, SalName: row.SalName,
@@ -763,7 +771,7 @@ app.MapGet("/api/suburbs/{salCode}/density", async (IDbConnection db, HttpContex
 // within-city density percentile so the raw count has a reference. Static OSM
 // snapshot refreshed ~yearly by etl/etl_amenities.py. See v_amenity_profile /
 // v_amenity_benchmark. Counts are bigint in the views, hence the ::int casts.
-app.MapGet("/api/suburbs/{salCode}/amenities", async (IDbConnection db, HttpContext http, string salCode) =>
+app.MapGet("/api/suburbs/{salCode}/amenities", async (IDbConnection db, string salCode) =>
 {
     var row = await db.QueryFirstOrDefaultAsync<AmenityRow>(@"
         SELECT a.sal_code AS SalCode, a.sal_name AS SalName,
@@ -785,8 +793,6 @@ app.MapGet("/api/suburbs/{salCode}/amenities", async (IDbConnection db, HttpCont
     if (row is null)
         return Results.NotFound(new { error = $"Amenity data not available for: {salCode}" });
 
-    http.Response.Headers.CacheControl = "public, max-age=86400";
-
     return Results.Ok(new AmenityResponse(
         SalCode: row.SalCode, SalName: row.SalName,
         StateName: row.StateName, GccsaName: row.GccsaName,
@@ -807,13 +813,10 @@ app.MapGet("/api/suburbs/{salCode}/amenities", async (IDbConnection db, HttpCont
 });
 
 // heatmap — full GeoJSON FeatureCollection, aggregated in Postgres and cached in
-// Redis (fail-open). Census data is static, so it's also marked cacheable for
-// browsers/CDN via Cache-Control.
-app.MapGet("/api/suburbs/heatmap", async (IDbConnection db, HttpContext http, string? city) =>
+// Redis with database fallback; browser caching is managed by PublicCachePolicy.
+app.MapGet("/api/suburbs/heatmap", async (IDbConnection db, string? city) =>
 {
-    var (cacheKey, gccsaFilter) = HeatmapScope.Resolve(city);
-
-    http.Response.Headers.CacheControl = $"public, max-age={(int)heatmapTtl.TotalSeconds}";
+    var (cacheKey, gccsaFilter) = HeatmapScope.Resolve(city, cacheEnvironment, dataRevision);
 
     // 1. Try Redis. Any failure → log and fall through to the DB (fail-open).
     IDatabase? cache = null;
@@ -875,7 +878,7 @@ app.MapGet("/api/suburbs/heatmap", async (IDbConnection db, HttpContext http, st
           AND s.geom IS NOT NULL",
         new { gccsaFilter });
 
-    // 3. Best-effort cache write (never blocks the response on a Redis error).
+    // Redis write failures fall back to the computed response.
     if (cache is not null)
     {
         try { await cache.StringSetAsync(cacheKey, geojson, heatmapTtl); }
@@ -1039,15 +1042,37 @@ public static class GccsaScope
 /// </summary>
 public static class HeatmapScope
 {
-    public static (string CacheKey, string[] Gccsa) Resolve(string? city)
+    public static (string CacheKey, string[] Gccsa) Resolve(string? city, string environment = "local", string revision = PublicCachePolicy.DefaultRevision)
     {
         var cacheKey = city?.ToLower() switch
         {
-            "sydney" => "heatmap:v2:sydney",
-            "melbourne" => "heatmap:v2:melbourne",
-            _ => "heatmap:v2:all",
+            "sydney" => "sydney",
+            "melbourne" => "melbourne",
+            _ => "all",
         };
-        return (cacheKey, GccsaScope.For(city));
+        return ($"suburblens:{environment}:heatmap:v3:{revision}:{cacheKey}", GccsaScope.For(city));
+    }
+}
+
+public static class PublicCachePolicy
+{
+    public const string DefaultRevision = "2026-12-06";
+    private static readonly HashSet<string> Profiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "tenure", "language", "birthcountry", "education", "housing-mix", "density", "amenities", "distances", "nearby"
+    };
+
+    public static string? HeaderFor(string method, string path, int statusCode, int ttlSeconds)
+    {
+        if (statusCode >= 400) return "no-store";
+        if (statusCode != 200 || !HttpMethods.IsGet(method)) return null;
+        var parts = path.Trim('/').Split('/');
+        if (parts.Length < 3 || !parts[0].Equals("api", StringComparison.OrdinalIgnoreCase)
+            || !parts[1].Equals("suburbs", StringComparison.OrdinalIgnoreCase)) return null;
+        var cacheable = parts.Length == 3 && parts[2].Equals("heatmap", StringComparison.OrdinalIgnoreCase)
+            || parts.Length == 4 && Profiles.Contains(parts[3])
+            || path.TrimEnd('/').Equals("/api/suburbs/tenure/batch", StringComparison.OrdinalIgnoreCase);
+        return cacheable ? $"public, max-age={ttlSeconds}" : null;
     }
 }
 

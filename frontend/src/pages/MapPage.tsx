@@ -5,13 +5,12 @@ import * as maplibregl from 'maplibre-gl'
 // longer exists once Vite bundles it. Emit the worker as an asset and point at it.
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import PageMeta from '../components/PageMeta'
-import { useSuburbSearch, maybeWarmup } from '../api/suburbs'
+import { useSuburbSearch, maybeWarmup, heatmapOptions } from '../api/suburbs'
+import { useQueryClient } from '@tanstack/react-query'
 import type { SuburbSearchResult } from '../types/api'
 import { MAP_STYLE_URL, NO_DATA, RSI_COLOR_EXPR } from '../lib/mapStyle'
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl)
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 
 type City = 'sydney' | 'melbourne'
 
@@ -137,6 +136,8 @@ function toPanelSuburb(props: Record<string, unknown>): PanelSuburb {
 }
 
 export default function MapPage() {
+  const queryClient = useQueryClient()
+  const loadGeneration = useRef(0)
   const navigate = useNavigate()
   const mapContainer = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
@@ -160,13 +161,14 @@ export default function MapPage() {
   const loadSuburbs = useCallback(async (targetCity: City) => {
     const m = map.current
     if (!m) return
+    const generation = ++loadGeneration.current
     setLoading(true)
     setError(null)
 
     try {
-      const res = await fetch(`${API_BASE}/api/suburbs/heatmap?city=${targetCity}`)
-      if (!res.ok) throw new Error('Failed to load heatmap data.')
-      const geojson = await res.json()
+      const geojson = await queryClient.fetchQuery(heatmapOptions(targetCity))
+      if (generation !== loadGeneration.current || map.current !== m) return false
+      if (featuresRef.current === geojson && m.getSource('suburbs')) return true
       featuresRef.current = geojson
 
       // Remove existing layers/source first (switching cities).
@@ -203,13 +205,15 @@ export default function MapPage() {
           'text-halo-width': 1.5,
         },
       })
+      return true
     } catch (err) {
+      if (generation !== loadGeneration.current || map.current !== m) return false
       if (import.meta.env.DEV) console.error(err)
       setError('Could not load map data. Please try again.')
     } finally {
-      setLoading(false)
+      if (generation === loadGeneration.current && map.current === m) setLoading(false)
     }
-  }, [])
+  }, [queryClient])
 
   // Initialise the map exactly once (StrictMode-safe via the map.current guard).
   useEffect(() => {
@@ -328,7 +332,7 @@ export default function MapPage() {
     const target = cityOf(result.gccsaName)
     if (target !== city) {
       setCity(target)
-      await loadSuburbs(target)
+      if (!await loadSuburbs(target)) return
     }
     locate(result.salCode)
   }
