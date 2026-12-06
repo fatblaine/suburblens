@@ -22,6 +22,8 @@ Globals:
         DB_URL_SSM_PARAM: /suburblens/supabase-db-url
         REDIS_SSM_PARAM: /suburblens/redis-connection
         HEATMAP_CACHE_TTL_SECONDS: '86400'
+        POPULAR_CACHE_TTL_SECONDS: '1800'
+        PROFILE_CACHE_TTL_SECONDS: '86400'
         PUBLIC_BROWSER_CACHE_TTL_SECONDS: '3600'
         PUBLIC_DATA_REVISION: !Ref PublicDataRevision
         CACHE_ENVIRONMENT: !Ref AWS::StackName

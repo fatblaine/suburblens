@@ -72,14 +72,15 @@ if (string.IsNullOrWhiteSpace(redisConn))
 // Lazy so the TCP connection is opened on first request (post-SnapStart restore),
 // not baked into the snapshot where the socket would already be dead.
 // AbortOnConnectFail=false → Redis being down never crashes startup or a request.
-Lazy<IConnectionMultiplexer>? redisLazy = null;
+Lazy<Task<ConnectionMultiplexer>>? redisLazy = null;
 if (!string.IsNullOrWhiteSpace(redisConn))
 {
     var redisOptions = ConfigurationOptions.Parse(redisConn);
     redisOptions.AbortOnConnectFail = false;
     redisOptions.ConnectTimeout = 2000;
     redisOptions.ConnectRetry = 1;
-    redisLazy = new Lazy<IConnectionMultiplexer>(() => ConnectionMultiplexer.Connect(redisOptions));
+    redisOptions.BacklogPolicy = BacklogPolicy.FailFast;
+    redisLazy = new Lazy<Task<ConnectionMultiplexer>>(() => ConnectionMultiplexer.ConnectAsync(redisOptions));
 }
 
 var heatmapTtl = TimeSpan.FromSeconds(
@@ -87,6 +88,12 @@ var heatmapTtl = TimeSpan.FromSeconds(
 var publicBrowserTtl = Math.Clamp(builder.Configuration.GetValue("PUBLIC_BROWSER_CACHE_TTL_SECONDS", 3600), 0, 86400);
 var dataRevision = builder.Configuration["PUBLIC_DATA_REVISION"] ?? PublicCachePolicy.DefaultRevision;
 var cacheEnvironment = builder.Configuration["CACHE_ENVIRONMENT"] ?? builder.Environment.EnvironmentName;
+var popularTtl = TimeSpan.FromSeconds(Math.Clamp(builder.Configuration.GetValue("POPULAR_CACHE_TTL_SECONDS", 1800), 60, 86400));
+var profileTtl = TimeSpan.FromSeconds(Math.Clamp(builder.Configuration.GetValue("PROFILE_CACHE_TTL_SECONDS", 86400), 60, 604800));
+builder.Services.AddSingleton<IPublicCacheStore>(new RedisPublicCacheStore(async () =>
+    redisLazy is null ? null : (await redisLazy.Value).GetDatabase()));
+builder.Services.AddSingleton(sp => new SharedPublicCache(sp.GetRequiredService<IPublicCacheStore>(),
+    cacheEnvironment, dataRevision, sp.GetRequiredService<ILogger<SharedPublicCache>>()));
 
 // CORS
 builder.Services.AddCors(options =>
@@ -104,7 +111,8 @@ builder.Services.AddCors(options =>
             "https://dev.d1yrvhzuhaioqy.amplifyapp.com"
         )
         .AllowAnyMethod()
-        .AllowAnyHeader());
+        .AllowAnyHeader()
+        .WithExposedHeaders(SharedPublicCache.Header));
 });
 
 // Development-only API documentation.
@@ -115,6 +123,7 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+var publicCache = app.Services.GetRequiredService<SharedPublicCache>();
 app.UseCors();
 app.Use(async (http, next) =>
 {
@@ -145,6 +154,21 @@ if (app.Environment.IsDevelopment())
 const int MaxBatch = 50;
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+
+app.MapGet("/api/suburbs/popular", async (IDbConnection db) =>
+{
+    var rows = await db.QueryAsync<PopularSuburb>(@"
+        SELECT p.sal_code AS SalCode, p.sal_name AS SalName,
+               p.state_name AS StateName, p.gccsa_name AS GccsaName,
+               p.view_count::bigint AS ViewCount
+        FROM v_popular_suburbs p
+        JOIN geo_sal s ON s.sal_code = p.sal_code
+        WHERE s.gccsa_code = ANY(@gccsa)
+        ORDER BY p.view_count DESC, p.sal_code
+        LIMIT 8", new { gccsa = GccsaScope.All });
+    return Results.Ok(rows.ToArray());
+}).AddEndpointFilter(publicCache.Filter("popular", popularTtl,
+    _ => $"sydney-melbourne:8:{DateTime.UtcNow:yyyy-MM}"));
 
 // Fuzzy search suburbs by name (for autocomplete) - only Sydney/Melbourne for now
 app.MapGet("/api/suburbs/search", async (IDbConnection db, string q) =>
@@ -224,10 +248,10 @@ app.MapGet("/api/suburbs/{salCode}/tenure", async (IDbConnection db, string salC
         return Results.NotFound(new { error = $"Suburb not found: {salCode}" });
 
     return Results.Ok(TenureQuery.Map(row));
-});
+}).AddEndpointFilter(publicCache.Filter("tenure", profileTtl));
 
 // Batch tenure lookup by SAL code
-app.MapGet("/api/suburbs/tenure/batch", async (IDbConnection db, string[] salCodes) =>
+app.MapGet("/api/suburbs/tenure/batch", async (IDbConnection db, HttpContext http, string[] salCodes) =>
 {
     if (salCodes == null || salCodes.Length == 0)
         return Results.BadRequest(new { error = "salCodes query parameter is required" });
@@ -235,11 +259,19 @@ app.MapGet("/api/suburbs/tenure/batch", async (IDbConnection db, string[] salCod
     if (salCodes.Length > MaxBatch)
         return Results.BadRequest(new { error = $"Too many salCodes (max {MaxBatch})" });
 
-    var rows = await db.QueryAsync<TenureRow>(
-        TenureQuery.SelectPrefix + "sal_code = ANY(@salCodes)",
-        new { salCodes });
+    if (salCodes.Any(code => code.Length != 5 || code.Any(c => c is < '0' or > '9')))
+        return Results.BadRequest(new { error = "Each salCode must contain five digits" });
 
-    return Results.Ok(rows.Select(TenureQuery.Map).ToArray());
+    var values = await publicCache.GetManyOrCreateAsync("tenure", salCodes, profileTtl, async missing =>
+    {
+        var rows = await db.QueryAsync<TenureRow>(
+            TenureQuery.SelectPrefix + "sal_code = ANY(@salCodes)", new { salCodes = missing });
+        return rows.Select(TenureQuery.Map).ToDictionary(row => row.SalCode,
+            row => JsonSerializer.Serialize(row, SharedPublicCache.JsonOptions));
+    });
+    http.Response.Headers[SharedPublicCache.Header] = SharedPublicCache.CombinedStatus(values.Values.Select(value => value.Status));
+    var json = "[" + string.Join(",", values.Values.Where(value => value.Json is not null).Select(value => value.Json)) + "]";
+    return Results.Content(json, "application/json");
 });
 
 // Find nearby suburbs of the designated suburb
@@ -316,7 +348,7 @@ app.MapGet("/api/suburbs/{salCode}/distances", async (IDbConnection db, string s
         return Results.NotFound(new { error = $"Suburb not found or out of scope: {salCode}" });
 
     return Results.Ok(new { salCode, distances = list });
-});
+}).AddEndpointFilter(publicCache.Filter("distances", profileTtl));
 
 // Get language data for a suburb by SAL code
 app.MapGet("/api/suburbs/{salCode}/language", async (IDbConnection db, string salCode) =>
@@ -416,7 +448,7 @@ app.MapGet("/api/suburbs/{salCode}/language", async (IDbConnection db, string sa
         Y2021: ToYearData(byYear, 2021),
         DataNote: $"Language data is based on the ABS SA2 '{first.Sa2Name}', which may include nearby suburbs."
     ));
-});
+}).AddEndpointFilter(publicCache.Filter("language", profileTtl));
 
 app.MapGet("/api/suburbs/{salCode}/birthcountry", async (IDbConnection db, string salCode) =>
   {
@@ -595,7 +627,7 @@ app.MapGet("/api/suburbs/{salCode}/education", async (IDbConnection db, string s
         Benchmark: eduBenchmark,
         DataNote: $"Education data is based on the ABS SA2 '{first.Sa2Name}', which may include nearby suburbs."
     ));
-});
+}).AddEndpointFilter(publicCache.Filter("education", profileTtl));
 
 // housing mix — 2021 ABS GCP G36 at the user-facing SAL level. Unlike the
 // cross-year profiles above, this is a suburb-level snapshot and needs no SA2 bridge.
@@ -820,7 +852,7 @@ app.MapGet("/api/suburbs/heatmap", async (IDbConnection db, string? city) =>
 
     // 1. Try Redis. Any failure → log and fall through to the DB (fail-open).
     IDatabase? cache = null;
-    try { cache = redisLazy?.Value.GetDatabase(); }
+    try { cache = redisLazy is null ? null : (await redisLazy.Value).GetDatabase(); }
     catch (Exception ex) { app.Logger.LogWarning(ex, "Redis unavailable; serving heatmap from DB"); }
 
     if (cache is not null)
@@ -1066,6 +1098,8 @@ public static class PublicCachePolicy
     {
         if (statusCode >= 400) return "no-store";
         if (statusCode != 200 || !HttpMethods.IsGet(method)) return null;
+        if (path.TrimEnd('/').Equals("/api/suburbs/popular", StringComparison.OrdinalIgnoreCase))
+            return "public, max-age=60";
         var parts = path.Trim('/').Split('/');
         if (parts.Length < 3 || !parts[0].Equals("api", StringComparison.OrdinalIgnoreCase)
             || !parts[1].Equals("suburbs", StringComparison.OrdinalIgnoreCase)) return null;
@@ -1324,6 +1358,8 @@ record AmenityResponse(
     AmenityCounts Counts, double? TotalPerSqkm,
     AmenityBenchmark? Benchmark, string DataNote
 );
+
+record PopularSuburb(string SalCode, string SalName, string StateName, string GccsaName, long ViewCount);
 
 // Ranked-discovery row from v_suburb_features. LanguagePct / BornPct hold the
 // percentage for whichever language / birth-country the caller chose (generic,

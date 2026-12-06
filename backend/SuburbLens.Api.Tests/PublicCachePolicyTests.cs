@@ -2,6 +2,10 @@ namespace SuburbLens.Api.Tests;
 
 public class PublicCachePolicyTests
 {
+    [Fact]
+    public void Popular_browser_cache_is_shorter_than_shared_ranking_cache()
+        => Assert.Equal("public, max-age=60", PublicCachePolicy.HeaderFor("GET", "/api/suburbs/popular", 200, 3600));
+
     [Theory]
     [InlineData("/api/suburbs/12345/tenure")]
     [InlineData("/api/suburbs/12345/language")]
