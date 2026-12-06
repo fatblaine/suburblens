@@ -26,7 +26,7 @@ def _get(path: str, **params) -> dict | list:
         if e.response.status_code == 404:
             return {"error": "not_found",
                     "message": f"No data found for {path}. "
-                               "Check the salCode is correct (call search_suburb first)."}
+                    "Check the salCode is correct (call search_suburb first)."}
         return {"error": "http_error",
                 "message": f"API returned {e.response.status_code} for {path}."}
     except httpx.TimeoutException:
@@ -150,14 +150,17 @@ def get_amenities(sal_code: str) -> dict:
 @tool
 def rank_suburbs(
     city: str | None = None,               # "sydney" | "melbourne"
-    language: str | None = None,           # mandarin|cantonese|chinese|vietnamese|hindi|punjabi|arabic|korean|tamil|nepali|italian|greek|spanish
+    # mandarin|cantonese|chinese|vietnamese|hindi|punjabi|arabic|korean|tamil|nepali|italian|greek|spanish
+    language: str | None = None,
     min_language_pct: float | None = None,  # applies to the chosen language
-    born_country: str | None = None,       # china|india|vietnam|philippines|uk|southKorea|nepal
+    # china|india|vietnam|philippines|uk|southKorea|nepal
+    born_country: str | None = None,
     min_born_pct: float | None = None,
     min_university_pct: float | None = None,
     trend: str | None = None,              # "ownership" | "rental" | "stable"
     max_rented_share_pct: float | None = None,
-    sort_by: str | None = None,            # "universityPct"|"languagePct"|"residencyShiftIndex"|"population"
+    # "universityPct"|"languagePct"|"residencyShiftIndex"|"population"
+    sort_by: str | None = None,
     limit: int = 8,
 ) -> dict:
     """Find and RANK Sydney/Melbourne suburbs matching demographic criteria, for

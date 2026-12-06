@@ -4,10 +4,10 @@ import * as maplibregl from 'maplibre-gl'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { MAP_STYLE_URL, RSI_BANDS, RSI_COLOR_EXPR } from '../lib/mapStyle'
 import { track } from '../lib/analytics'
+import { useQueryClient } from '@tanstack/react-query'
+import { heatmapOptions } from '../api/suburbs'
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl)
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 
 // Inner Sydney: CBD, Inner West and the Burwood/Strathfield corridor, zoomed in
 // enough to show suburb names. Same basemap, data and colours as /map.
@@ -18,6 +18,7 @@ const VIEW = { center: [151.13, -33.88] as [number, number], zoom: 11.3 }
 // (tiles + heatmap GeoJSON) once the section is about to scroll into view, so
 // the first screen never pays for it.
 export default function MapPreview() {
+  const queryClient = useQueryClient()
   const box = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
 
@@ -46,9 +47,7 @@ export default function MapPreview() {
 
       map.on('load', async () => {
         try {
-          const res = await fetch(`${API_BASE}/api/suburbs/heatmap?city=sydney`)
-          if (!res.ok || cancelled || !map) return
-          const geojson = await res.json()
+          const geojson = await queryClient.fetchQuery(heatmapOptions('sydney'))
           if (cancelled || !map) return
           map.addSource('suburbs', { type: 'geojson', data: geojson })
           map.addLayer({ id: 'suburbs-fill', type: 'fill', source: 'suburbs', paint: { 'fill-color': RSI_COLOR_EXPR, 'fill-opacity': 0.65 } })
@@ -73,7 +72,7 @@ export default function MapPreview() {
       io.disconnect()
       map?.remove()
     }
-  }, [])
+  }, [queryClient])
 
   return (
     // Stacked (below lg): the map goes first, copy underneath. Side by side: map on the right.

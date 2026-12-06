@@ -1,6 +1,9 @@
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { useEffect } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
+import { DAY, persistenceMaxAge } from './lib/queryPolicy'
+import { createPublicQueryClient } from './lib/queryClient'
+import { PERSISTENCE_BUSTER, publicPersister } from './lib/queryPersistence'
 import HomePage from './pages/HomePage'
 import SuburbDetailPage from './pages/SuburbDetailPage'
 import ComparePage from './pages/ComparePage'
@@ -15,7 +18,7 @@ import RedirectPage from './pages/RedirectPage'
 import AuthBadge from './components/AuthBadge'
 import { trackPageView } from './lib/analytics'
 
-const queryClient = new QueryClient()
+const queryClient = createPublicQueryClient()
 
 // GA4 is loaded with send_page_view:false, so in-app navigations report nothing
 // unless we send page_view ourselves. Must live inside BrowserRouter (uses
@@ -35,7 +38,15 @@ function RouteTracker() {
 
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
+    <PersistQueryClientProvider client={queryClient} persistOptions={{
+      persister: publicPersister,
+      buster: PERSISTENCE_BUSTER,
+      maxAge: DAY,
+      dehydrateOptions: {
+        shouldDehydrateQuery: query => query.state.status === 'success' && persistenceMaxAge(query.queryKey) !== undefined,
+        shouldDehydrateMutation: () => false,
+      },
+    }}>
       <BrowserRouter>
         <RouteTracker />
         <AuthBadge />
@@ -63,6 +74,6 @@ export default function App() {
           <Route path="/methodology" element={<MethodologyPage />} />
         </Routes>
       </BrowserRouter>
-    </QueryClientProvider>
+    </PersistQueryClientProvider>
   )
 }

@@ -15,6 +15,7 @@ backend/.aws-sam/
 
 # Frontend
 frontend/node_modules/
+frontend/.npm-cache/
 frontend/dist/
 frontend/.env.local
 
