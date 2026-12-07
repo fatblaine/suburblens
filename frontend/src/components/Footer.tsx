@@ -22,7 +22,7 @@ export default function Footer({ className = '' }: { className?: string }) {
   const [fbOpen, setFbOpen] = useState(false)
 
   return (
-    <footer className={`font-mono text-xs text-dim ${className}`}>
+    <footer className={`text-xs text-muted ${className}`}>
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <Link to="/about" className="transition-colors hover:text-lemon">
           About
@@ -65,14 +65,14 @@ export default function Footer({ className = '' }: { className?: string }) {
           Feedback
         </button>
       </div>
-      <p className="mt-2 text-dim/80">
+      <p className="mt-2 text-faint">
         Covers Sydney &amp; Melbourne suburbs only. Data source: Australian Bureau of Statistics, Census of
         Population and Housing 2021. An independent project, not affiliated with the ABS.
       </p>
       {/* ODbL requires attribution wherever OpenStreetMap-derived data is shown.
           Local-amenity counts come from OSM, so this line is a licence condition,
           not a courtesy — do not remove it while that feature is live. */}
-      <p className="mt-1 text-dim/80">
+      <p className="mt-1 text-faint">
         Local amenity counts:{' '}
         <ExternalLink
           href="https://www.openstreetmap.org/copyright"

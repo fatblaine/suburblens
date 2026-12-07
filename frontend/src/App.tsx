@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { lazy, Suspense, useEffect } from 'react'
 import LoadErrorBoundary from './components/LoadErrorBoundary'
+import SuburbDetailLayout from './components/SuburbDetailLayout'
 import { loadComparePage, loadSuburbDetailPage } from './lib/routeImports'
 import { seedPrerenderedTenure } from './lib/prerenderTenure'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
@@ -76,7 +77,7 @@ export default function App() {
                 /api/suburbs/* serves all of this without a token anyway.
                 Signing in only buys the AI assistant. */}
             <Route path="/" element={<HomePage />} />
-            <Route path="/suburb/:salCode" element={<SuburbDetailPage />} />
+            <Route path="/suburb/:salCode" element={<SuburbDetailLayout><SuburbDetailPage /></SuburbDetailLayout>} />
             <Route path="/suburbs" element={<BrowsePage />} />
             <Route path="/compare" element={<ComparePage />} />
             <Route path="/map" element={<MapPage />} />

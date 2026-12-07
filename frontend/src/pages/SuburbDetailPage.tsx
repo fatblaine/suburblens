@@ -6,15 +6,12 @@ import Footer from '../components/Footer'
 import AdSlot from '../components/AdSlot'
 import { useSuburbTenure, recordSuburbView } from '../api/suburbs'
 import { track } from '../lib/analytics'
+import type { TenureResponse } from '../types/api'
 
 const FALLBACK_DESC =
   'Compare Sydney and Melbourne suburbs using ABS Census data — tenure trends, community languages, and education levels.'
 
-// Title/description for the suburb the URL points at. Reuses the query
-// SuburbCard already issues for the same salCode, so this costs no extra
-// request — it reads the same TanStack cache entry.
-function useSuburbMeta(salCode: string | undefined) {
-  const { data } = useSuburbTenure(salCode)
+function suburbMeta(data: TenureResponse | undefined) {
   if (!data) return null
 
   const where = data.stateName ? `${data.salName}, ${data.stateName}` : data.salName
@@ -39,7 +36,8 @@ export default function SuburbDetailPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const defaultNearbyExpanded = searchParams.get('nearby') === '1'
-  const meta = useSuburbMeta(urlSalCode)
+  const { data, isPending } = useSuburbTenure(urlSalCode)
+  const meta = suburbMeta(data)
 
   // One view event per suburb the URL points at. page_title already carries the
   // suburb name, so we only send the code here.
@@ -83,41 +81,29 @@ export default function SuburbDetailPage() {
   }
 
   return (
-    <div className="min-h-screen bg-transparent">
+    <>
       <PageMeta
         title={meta?.title ?? 'Suburb — SuburbLens'}
         description={meta?.description ?? FALLBACK_DESC}
       />
-      <div className="max-w-2xl mx-auto px-4 py-10">
-
-        <button
-          onClick={() => navigate('/')}
-          className="flex items-center gap-1 text-white/50 hover:text-white/80 text-sm transition-colors mb-8"
-        >
-          ← Search again
-        </button>
-
-        <div className="space-y-12">
-          {salCodes.map((code, index) => (
-            <div key={code} ref={el => { cardRefs.current[code] = el }} className="scroll-mt-6">
-              {/* 第二张卡片起加分割线 */}
-              {index > 0 && <hr className="border-white/10 mb-12" />}
-              <SuburbCard
-                salCode={code}
-                onAdd={addSuburb}
-                onRemove={() => removeSuburb(code)}
-                defaultNearbyExpanded={index === 0 && defaultNearbyExpanded}
-                syncUrl={code === urlSalCode}
-              />
-            </div>
-          ))}
-        </div>
-
-        <AdSlot key={urlSalCode} slot="8314950736" />
-
-        <Footer className="mt-16" />
-
+      <div className="space-y-12">
+        {salCodes.map((code, index) => (
+          <div key={code} ref={el => { cardRefs.current[code] = el }} className="scroll-mt-6">
+            {index > 0 && <hr className="border-white/10 mb-12" />}
+            <SuburbCard
+              salCode={code}
+              onAdd={addSuburb}
+              onRemove={() => removeSuburb(code)}
+              defaultNearbyExpanded={index === 0 && defaultNearbyExpanded}
+              syncUrl={code === urlSalCode}
+            />
+          </div>
+        ))}
       </div>
-    </div>
+      {!isPending && <>
+        <AdSlot key={urlSalCode} slot="8314950736" />
+        <Footer className="mt-16" />
+      </>}
+    </>
   )
 }

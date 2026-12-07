@@ -1,134 +1,116 @@
-import { useSuburbNavigation } from '../lib/suburbNavigation'
+import { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { usePopularSuburbs } from '../api/suburbs'
-import type { SuburbSearchResult, TenureResponse } from '../types/api'
-import { trendTag, stateAndPostcode, shortSuburbName } from '../lib/trend'
+import { usePopularSuburbs, useSuburbTenureBatch } from '../api/suburbs'
+import type { SuburbSearchResult } from '../types/api'
+import { track } from '../lib/analytics'
+import { useSuburbNavigation } from '../lib/suburbNavigation'
+import { TYPOGRAPHY } from '../lib/theme'
+import { shortSuburbName } from '../lib/trend'
+import { BELOW_MD, useMediaQuery } from '../lib/useMediaQuery'
+import PopularSuburbCard from './PopularSuburbCard'
 
-interface Props {
-  tenureData?: TenureResponse[]
-  /** Suburbs already in the search box: their + button shows as added. */
+const TITLE = 'What others are looking at this month'
+const POPULAR_GRID = 'grid grid-cols-2 gap-4 xl:grid-cols-4'
+const VISIBLE_SUBURBS = 4
+
+interface MostViewedProps {
   selected: SuburbSearchResult[]
-  /** Adds a suburb to the search box at the top of the page. */
   onAdd: (suburb: SuburbSearchResult) => void
 }
 
-interface Row {
-  suburb: SuburbSearchResult
-  rank: number
-  name: string
-  place: string
-  now: number | null
-  delta: number | null
-  deltaClass: string
-  added: boolean
+export default function MostViewedSection(props: MostViewedProps) {
+  return useMediaQuery(BELOW_MD) ? <MobileMostViewed {...props} /> : <MostViewedGrid {...props} />
 }
 
-const fmtPct = (v: number | null) => (v != null ? `${v.toFixed(1)}%` : '–')
-const fmtDelta = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}`
+function MostViewedGrid({ selected, onAdd }: MostViewedProps) {
+  const { data: leaderboard, isLoading } = usePopularSuburbs()
+  const suburbs = leaderboard?.slice(0, VISIBLE_SUBURBS) ?? []
+  const tenure = useSuburbTenureBatch(suburbs.map(suburb => suburb.salCode))
+  if (!suburbs.length && !isLoading) return null
 
-function AddButton({ row, onAdd, className = '' }: { row: Row; onAdd: () => void; className?: string }) {
-  return (
-    <button
-      type="button"
-      onClick={onAdd}
-      disabled={row.added}
-      aria-label={row.added ? `${row.suburb.salName} is already in your search` : `Add ${row.suburb.salName} to your search`}
-      className={`w-11 h-11 shrink-0 rounded-[10px] border border-white/12 bg-surface-2 flex items-center justify-center text-lemon transition-colors hover:border-lemon/50 disabled:text-muted disabled:cursor-default disabled:hover:border-white/12 ${className}`}
-    >
-      {row.added ? (
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
-      ) : (
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-      )}
-    </button>
-  )
-}
-
-// Top four most-viewed suburbs (last 30 days) with their 2021 rented share.
-// Rendered from the sm breakpoint up only (HomePage): on phones the popular
-// pills already cover it. The card opens the profile and the + button feeds
-// the search box, so the guide never starts a flow of its own.
-export default function MostViewedSection({ selected, onAdd, tenureData }: Props) {
-  const navigation = useSuburbNavigation()
-  const { data: popular, isError } = usePopularSuburbs(8)
-  const top = (popular ?? []).slice(0, 4)
-
-  if ((!popular && isError) || (popular && top.length === 0)) return null
-
-  const bySal = new Map((tenureData ?? []).map(t => [t.salCode, t]))
-
-  const rows: Row[] = top.map((s, i) => {
-    const t = bySal.get(s.salCode)
-    const now = t?.tenure.rent.y2021 ?? null
-    const then = t?.tenure.rent.y2011 ?? null
-    return {
-      suburb: s,
-      rank: i + 1,
-      name: shortSuburbName(s.salName),
-      place: stateAndPostcode(s.stateName, t?.postcode),
-      now,
-      delta: now != null && then != null ? now - then : null,
-      deltaClass: trendTag(t?.trendLabel).deltaClassName,
-      added: selected.some(p => p.salCode === s.salCode),
-    }
-  })
-
-  function add(s: SuburbSearchResult) {
-    onAdd(s)
-    // Bring the search box back into view so the user sees the chip land.
-    document.getElementById('home-search')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }
+  const tenureByCode = new Map(tenure.data?.map(row => [row.salCode, row]))
 
   return (
-    <section aria-labelledby="most-viewed-title" className="reveal max-w-[1240px] mx-auto px-4 sm:px-8 pt-2 pb-8">
-      <div className="font-mono text-xs tracking-[0.16em] uppercase text-lemon mb-3 sm:mb-4">Most viewed</div>
-      <h2 id="most-viewed-title" className="font-display font-bold text-[26px] sm:text-[38px] tracking-tight leading-tight mb-5 sm:mb-7">
-        What others are looking at this month
-      </h2>
-
-      {!popular ? (
-        <div aria-hidden="true" className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(240px,1fr))]">
-          {[0, 1, 2, 3].map(i => (
-            <div key={i} className="h-[188px] rounded-2xl bg-surface border border-white/[0.07] animate-pulse" />
+    <section aria-labelledby="most-viewed-title" className="pb-4 pt-2 sm:pb-8">
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 sm:mb-5">
+        <h2 id="most-viewed-title" className={`text-balance text-fg ${TYPOGRAPHY.sectionTitle}`}>{TITLE}</h2>
+        <span className="text-xs text-muted">Last 30 days</span>
+      </div>
+      {isLoading ? (
+        <div role="status" className={POPULAR_GRID}>
+          <span className="sr-only">Loading most viewed suburbs</span>
+          {Array.from({ length: VISIBLE_SUBURBS }, (_, index) => (
+            <div key={index} className="h-80 animate-pulse rounded-[20px] border border-white/[0.07] bg-surface" />
           ))}
         </div>
       ) : (
-        <>
-          <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(240px,1fr))]">
-            {rows.map(r => (
-              <div key={r.suburb.salCode} className="relative flex flex-col rounded-2xl bg-surface border border-white/[0.07] transition-colors hover:border-lemon/30">
-                {/* flex column + mt-auto: names may wrap, but every card's
-                    numbers and bar sit on the same baseline at the bottom. */}
-                <Link
-                  to={`/suburb/${r.suburb.salCode}`}
-                  title={r.suburb.salName}
-                  className="flex-1 flex flex-col p-[22px] text-fg"
-                  onFocus={() => navigation.detail(r.suburb.salCode)}
-                  onPointerEnter={event => { if (event.pointerType === 'mouse') navigation.detail(r.suburb.salCode, 120) }}
-                  onPointerLeave={navigation.cancelHover}
-                >
-                  <span className={`font-mono text-[11px] ${r.rank === 1 ? 'text-lemon' : 'text-faint'}`}>#{r.rank}</span>
-                  <div className="mt-2 pr-12">
-                    <span className="font-display font-semibold text-[19px]">{r.name}</span>{' '}
-                    <span className="font-mono text-xs text-faint whitespace-nowrap">{r.place}</span>
-                  </div>
-                  <div className="mt-auto pt-5 font-mono text-[11px] uppercase tracking-[0.08em] text-faint">Homes rented, 2021</div>
-                  <div className="flex items-baseline gap-2.5 mt-1">
-                    <span className="font-display font-semibold text-[28px]">{fmtPct(r.now)}</span>
-                    {r.delta != null && (
-                      <span className={`font-mono text-xs ${r.deltaClass}`}>{fmtDelta(r.delta)} pts</span>
-                    )}
-                  </div>
-                  <div className="h-1.5 rounded-full bg-track mt-3 overflow-hidden shrink-0">
-                    <div className="h-full bg-rented" style={{ width: `${r.now ?? 0}%` }} />
-                  </div>
-                </Link>
-                <AddButton row={r} onAdd={() => add(r.suburb)} className="absolute top-4 right-4" />
-              </div>
-            ))}
-          </div>
-        </>
+        <ol className={POPULAR_GRID}>
+          {suburbs.map((suburb, index) => (
+            <li key={suburb.salCode} className="row-span-4 grid min-w-0 grid-rows-subgrid">
+              <PopularSuburbCard suburb={suburb} rank={index + 1} tenureData={tenureByCode.get(suburb.salCode)}
+                tenurePending={tenure.isPending} tenureError={tenure.isError}
+                added={selected.some(s => s.salCode === suburb.salCode)} onAdd={() => onAdd(suburb)} />
+            </li>
+          ))}
+        </ol>
       )}
     </section>
+  )
+}
+
+function MobileMostViewed(props: MostViewedProps) {
+  const listId = useId()
+  const [expanded, setExpanded] = useState(false)
+  return (
+    <section aria-labelledby="most-viewed-title" className="mt-2 rounded-2xl border border-white/10 bg-surface">
+      <h2 id="most-viewed-title">
+        <button type="button" aria-expanded={expanded} aria-controls={listId} onClick={() => setExpanded(value => !value)}
+          className="flex min-h-12 w-full items-center justify-between gap-3 rounded-2xl px-3 py-2 text-left font-display text-base font-semibold text-fg hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-lemon">
+          {TITLE}
+          <span aria-hidden="true" className={`shrink-0 text-lg text-muted ${expanded ? 'rotate-180' : ''}`}>⌄</span>
+        </button>
+      </h2>
+      <div id={listId} hidden={!expanded}>
+        {expanded && <MobilePopularList {...props} />}
+      </div>
+    </section>
+  )
+}
+
+function MobilePopularList({ selected, onAdd }: MostViewedProps) {
+  const { data: leaderboard, isLoading, isError, refetch } = usePopularSuburbs()
+  const navigation = useSuburbNavigation()
+  const suburbs = leaderboard?.slice(0, VISIBLE_SUBURBS) ?? []
+  if (isLoading) return <p role="status" className="px-3 pb-3 text-sm text-muted">Loading most viewed suburbs…</p>
+  if (!suburbs.length) return isError ? (
+    <p className="px-3 text-sm text-muted">Couldn’t load popular suburbs. <button type="button" className="min-h-11 text-lemon underline" onClick={() => void refetch()}>Retry</button></p>
+  ) : <p className="px-3 pb-3 text-sm text-muted">No popular suburbs yet.</p>
+
+  return (
+    <ol className="divide-y divide-white/10 border-t border-white/10">
+      {suburbs.map((suburb, index) => {
+        const { salCode, salName, gccsaName, viewCount } = suburb
+        const added = selected.some(item => item.salCode === salCode)
+        return (
+          <li key={salCode} className="flex items-center gap-1 px-2">
+            <Link to={`/suburb/${salCode}`} aria-label={`View details for ${salName}`}
+              onFocus={() => navigation.detail(salCode)}
+              onClick={() => track('top_suburb_click', { sal_code: salCode, rank: index + 1 })}
+              className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg px-1 py-1 text-fg hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-lemon">
+              <span aria-hidden="true" className="shrink-0 font-mono text-xs text-lemon">#{index + 1}</span>
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold">{shortSuburbName(salName)}</span>
+                <span className="block text-xs text-muted tabular-nums">{gccsaName.replace(/^Greater /, '')} · {viewCount.toLocaleString()} {viewCount === 1 ? 'view' : 'views'}</span>
+              </span>
+            </Link>
+            <button type="button" disabled={added} onClick={() => onAdd(suburb)}
+              aria-label={added ? `${salName} is in the comparison` : `Add ${salName} to compare`}
+              className="min-h-11 shrink-0 rounded-lg border border-white/10 px-2 text-xs font-semibold text-fg hover:border-lemon/50 focus-visible:outline-2 focus-visible:outline-lemon disabled:text-muted disabled:hover:border-white/10">
+              {added ? 'Added' : 'Compare'}
+            </button>
+          </li>
+        )
+      })}
+    </ol>
   )
 }
