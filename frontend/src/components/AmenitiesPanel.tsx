@@ -55,7 +55,7 @@ export default function AmenitiesPanel({
   const shown = !collapsible || open
 
   // Out of scope → 404 → hide the panel entirely (same as DistancePanel).
-  if (isError) return null
+  if (isError && !data) return null
 
   if (isPending) {
     return (

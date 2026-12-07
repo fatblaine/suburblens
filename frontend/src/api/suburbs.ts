@@ -53,26 +53,30 @@ function profileQuery<T>(kind: ProfileKind, salCode: string | undefined) {
     }
 }
 
-export function useSuburbSearch(query: string) {
+export function useSuburbSearch(query: string, enabled = true) {
     const normalized = query.trim()
     return useQuery<SuburbSearchResult[]>({
         queryKey: publicKey('suburbSearch', normalized),
         queryFn: ({ signal }) => fetchJson<SuburbSearchResult[]>(
             `/api/suburbs/search?q=${encodeURIComponent(normalized)}`, 'Failed to search suburbs.', signal),
-        enabled: normalized.length >= 2,
+        enabled: enabled && normalized.length >= 2,
         ...CACHE_POLICY.search,
         retry: retryPublicQuery,
     })
 }
 
-export function useSuburbTenure(salCode: string | undefined, enabled = true) {
-    return useQuery({
+export function tenureOptions(salCode: string | undefined, enabled = true) {
+    return queryOptions({
         queryKey: publicKey('suburb-tenure', salCode),
         queryFn: ({ signal }) => fetchJson<TenureResponse>(`/api/suburbs/${salCode}/tenure`, 'Failed to fetch suburb tenure data.', signal),
         enabled: !!salCode && enabled,
         ...CACHE_POLICY.census,
         retry: retryPublicQuery,
     })
+}
+
+export function useSuburbTenure(salCode: string | undefined, enabled = true) {
+    return useQuery(tenureOptions(salCode, enabled))
 }
 
 export function useNearbySuburbs(salCode: string | undefined, limit = 5, enabled = false) {
@@ -294,23 +298,9 @@ export interface PopularSuburb extends SuburbSearchResult {
 export function usePopularSuburbs(limit = 8) {
     return useQuery<PopularSuburb[]>({
         queryKey: publicKey('popular-suburbs', limit),
-        queryFn: async ({ signal }) => {
-            const { data, error } = await supabase
-                .from('v_popular_suburbs')
-                .select('sal_code, sal_name, state_name, gccsa_name, view_count')
-                .order('view_count', { ascending: false })
-                .limit(limit)
-                .abortSignal(signal)
-            if (error) throw error
-
-            return (data ?? []).map(r => ({
-                salCode: r.sal_code as string,
-                salName: r.sal_name as string,
-                stateName: r.state_name as string,
-                gccsaName: r.gccsa_name as string,
-                viewCount: r.view_count as number,
-            }))
-        },
+        queryFn: async ({ signal }) => (await fetchJson<PopularSuburb[]>(
+            '/api/suburbs/popular', 'Failed to fetch popular suburbs', signal,
+        )).slice(0, Math.min(8, Math.max(0, limit))),
         ...CACHE_POLICY.popular,
         retry: 0,
     })

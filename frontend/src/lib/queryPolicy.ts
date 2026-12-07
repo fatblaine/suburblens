@@ -11,7 +11,7 @@ export const CACHE_POLICY = {
   census: { staleTime: DAY, gcTime: DAY },
   amenities: { staleTime: HOUR, gcTime: DAY },
   crime: { staleTime: HOUR, gcTime: HOUR },
-  popular: { staleTime: 5 * MINUTE, gcTime: DAY },
+  popular: { staleTime: 30 * MINUTE, gcTime: DAY },
   search: { staleTime: 10 * MINUTE, gcTime: 30 * MINUTE },
   heatmap: { staleTime: HOUR, gcTime: HOUR },
 } as const

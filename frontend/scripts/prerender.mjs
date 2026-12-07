@@ -37,6 +37,7 @@ const API = process.env.VITE_API_BASE_URL
 const SITE = process.env.SITE_URL ?? 'https://www.suburblensapp.com'
 const DIST = resolve('dist')
 const NARRATIVE_CONCURRENCY = 10
+const DATA_REVISION = process.env.VITE_PUBLIC_DATA_REVISION ?? '2026-12-06'
 
 if (!API) {
   console.error('[prerender] VITE_API_BASE_URL is not set — cannot fetch the suburb list. Aborting.')
@@ -119,9 +120,11 @@ if (suburbs.length === 0) {
 console.log(`[prerender] fetching tenure for ${suburbs.length} suburbs (concurrency ${NARRATIVE_CONCURRENCY})`)
 const tenures = await mapLimit(suburbs, NARRATIVE_CONCURRENCY, async ({ salCode }) => {
   try {
+    const fetchedAt = Date.now()
     const r = await fetch(`${API}/api/suburbs/${salCode}/tenure`)
     if (!r.ok) return null
-    return await r.json()
+    const data = await r.json()
+    return { data, fetchedAt }
   } catch {
     return null
   }
@@ -165,11 +168,16 @@ suburbs.forEach(({ salCode, salName, stateName }, i) => {
     .replace(/(<meta property="og:url" content=").*?(")/, `$1${esc(url)}$2`)
     .replace(/(<link rel="canonical" href=").*?(")/, `$1${esc(url)}$2`)
 
-  const block = narrativeBlock(tenures[i])
+  const block = narrativeBlock(tenures[i]?.data)
   if (block) {
     const before = html
     html = html.replace(/<div id="root">\s*<\/div>/, `<div id="root">${block}</div>`)
     if (html !== before) seeded++
+  }
+  const seed = tenures[i]
+  if (seed?.data?.salCode === String(salCode)) {
+    const json = JSON.stringify({ ...seed, apiBase: API, revision: DATA_REVISION }).replace(/</g, '\\u003c')
+    html = html.replace('</body>', () => `<script id="suburb-tenure-seed" type="application/json">${json}</script></body>`)
   }
 
   // Flat file per suburb, e.g. dist/suburb/12345.html — NOT a subdir index.html.

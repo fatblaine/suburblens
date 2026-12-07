@@ -1,7 +1,8 @@
+import { useSuburbNavigation } from '../lib/suburbNavigation'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import SearchBox from '../components/SearchBox'
-import AgentChat from '../components/AgentChat'
+import HomeAgentChat from '../components/HomeAgentChat'
 import PopularSuburbs from '../components/PopularSuburbs'
 import TopSuburbCard from '../components/TopSuburbCard'
 import MostViewedSection from '../components/MostViewedSection'
@@ -35,12 +36,14 @@ const NAV_LINKS = [
 export default function HomePage() {
   const [selected, setSelected] = useState<SuburbSearchResult[]>([])
   const navigate = useNavigate()
+  const navigation = useSuburbNavigation()
   const smUp = useMediaQuery(SM_UP)
   const popular = usePopularSuburbs(8)
   const tenure = useSuburbTenureBatch(smUp ? (popular.data ?? []).slice(0, 4).map(s => s.salCode) : [])
   const topTenure = tenure.data?.find(t => t.salCode === popular.data?.[0]?.salCode)
 
   function handleAdd(suburb: SuburbSearchResult) {
+    if (!selected.length) navigation.detail(suburb.salCode)
     setSelected(prev =>
       prev.some(s => s.salCode === suburb.salCode) ? prev : [...prev, suburb]
     )
@@ -127,8 +130,7 @@ export default function HomePage() {
             Know the suburb before you decide.
           </h1>
           <p className="text-[17px] leading-relaxed text-muted max-w-[520px] mb-8">
-            Add one or several Sydney and Melbourne suburbs. See who owns, who rents, the
-            languages spoken at home and more, straight from ABS Census data.
+            Compare Sydney and Melbourne suburbs using ABS Census data on housing and languages.
           </p>
 
           <div id="home-search" className="max-w-[620px] scroll-mt-24">
@@ -137,6 +139,10 @@ export default function HomePage() {
               onAdd={handleAdd}
               onRemove={handleRemove}
               onCompare={handleCompare}
+              onActionIntent={() => {
+                if (selected.length === 1) navigation.detail(selected[0].salCode)
+                if (selected.length > 1) navigation.compare(selected.map(suburb => suburb.salCode))
+              }}
               onNearby={handleNearby}
               onClear={() => setSelected([])}
             />
@@ -170,8 +176,7 @@ export default function HomePage() {
               Watch a city change, one Census at a time.
             </h2>
             <p className="text-base leading-relaxed text-muted">
-              Every suburb in Sydney and Melbourne, shaded by how its mix of owners and renters
-              shifted from 2011 to 2021. See where renters are moving.
+              See how home ownership and renting changed across Sydney and Melbourne from 2011 to 2021.
             </p>
             <Link
               to="/map"
@@ -188,18 +193,11 @@ export default function HomePage() {
       {/* Ask AI */}
       <section aria-labelledby="ask-title" className="reveal max-w-[1240px] mx-auto px-4 sm:px-8 pt-6 sm:pt-8 pb-8 sm:pb-12">
         <div className="font-mono text-xs tracking-[0.16em] uppercase text-lemon mb-3 sm:mb-4">Ask AI</div>
-        {/* Heading on top, chat full width underneath: the conversation gets the whole card. */}
         <div className="rounded-3xl bg-surface border border-white/[0.07] p-4 sm:p-10">
-          <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-2 mb-5 sm:mb-6 px-1 sm:px-0">
-            <h2 id="ask-title" className="font-display font-bold text-[26px] sm:text-[38px] leading-[1.12] tracking-tight">
-              Ask in your own words.
-            </h2>
-            <p className="text-base leading-relaxed text-muted max-w-[460px]">
-              The assistant reads the same Census tables behind every suburb page, and links back
-              to the suburbs it used.
-            </p>
-          </div>
-          <AgentChat tall />
+          <h2 id="ask-title" className="mb-5 px-1 font-display text-[26px] font-bold leading-[1.12] tracking-tight sm:mb-6 sm:px-0 sm:text-[38px]">
+            Ask in your own words.
+          </h2>
+          <HomeAgentChat />
         </div>
       </section>
 

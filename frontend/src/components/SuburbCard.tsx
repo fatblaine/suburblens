@@ -85,7 +85,7 @@ function Panel({
 function HousingMixSection({ salCode }: { salCode: string }) {
   const { data, isPending, isError } = useSuburbHousingMix(salCode)
 
-  if (isError) return null
+  if (isError && !data) return null
 
   if (isPending) return (
     <div className={PANEL}>
@@ -232,7 +232,7 @@ function CrimeSection({ salCode }: { salCode: string }) {
   const { data, isPending, isError } = useSuburbCrime(salCode)
 
   // 404 → no crime rows for this suburb (e.g. a tiny locality BOCSAR/CSA never recorded)
-  if (isError) return (
+  if (isError && !data) return (
     <div className={`${PANEL} text-sm text-muted`}>
       No recorded crime data for this suburb.
     </div>
@@ -277,7 +277,7 @@ function densityTier(pct: number): { label: string; className: string } {
 function DensitySection({ salCode }: { salCode: string }) {
   const { data, isPending, isError } = useSuburbDensity(salCode)
 
-  if (isError) return null
+  if (isError && !data) return null
 
   if (isPending) return (
     <div className={PANEL}>
@@ -342,7 +342,7 @@ const TABS = [
 ]
 
 export default function SuburbCard({ salCode, onAdd, onRemove, defaultNearbyExpanded = false, syncUrl = false }: Props) {
-  const { data, isPending, isError } = useSuburbTenure(salCode)
+  const { data, isPending, isError, refetch } = useSuburbTenure(salCode)
   const [searchParams, setSearchParams] = useSearchParams()
   // Stacked cards keep their tab locally; only the URL suburb writes to `?tab=`.
   const [localKey, setLocalKey] = useState('overview')
@@ -355,10 +355,11 @@ export default function SuburbCard({ salCode, onAdd, onRemove, defaultNearbyExpa
     )
   }
 
-  if (isError || !data) {
+  if (!data) {
     return (
       <div className={`${PANEL} text-white/40 text-sm`}>
         Failed to load data for {salCode}.
+        <button type="button" className="ml-2 text-lemon underline" onClick={() => void refetch()}>Retry</button>
       </div>
     )
   }
@@ -383,12 +384,6 @@ export default function SuburbCard({ salCode, onAdd, onRemove, defaultNearbyExpa
   }
   const showNote = activeKey === 'overview' || activeKey === 'housing'
 
-  // Every panel is rendered, not just the active one: the peek needs its
-  // neighbours on screen, and windowing would remount them — losing each
-  // Panel's open/closed state and the Community sub-tab, and re-running the
-  // chart animations on every swipe. The cost is 3 extra requests per card
-  // (housing-mix, distances, amenities); the other six are already fired by the
-  // Overview tab and deduped by TanStack on ['suburb-<path>', salCode].
   const renderPanel = (key: string) => {
     switch (key) {
       case 'overview':
@@ -460,6 +455,7 @@ export default function SuburbCard({ salCode, onAdd, onRemove, defaultNearbyExpa
 
       <TabStrip tabs={tabs} active={active} onSelect={selectTab} idPrefix={salCode} />
 
+      {isError && <p role="status" className="text-xs text-muted">Showing saved data. Refresh failed.</p>}
       <TabDeck
         tabs={tabs}
         active={active}
