@@ -1,7 +1,8 @@
+import { useSuburbNavigation } from '../lib/suburbNavigation'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import SearchBox from '../components/SearchBox'
-import AgentChat from '../components/AgentChat'
+import HomeAgentChat from '../components/HomeAgentChat'
 import PopularSuburbs from '../components/PopularSuburbs'
 import TopSuburbCard from '../components/TopSuburbCard'
 import MostViewedSection from '../components/MostViewedSection'
@@ -35,12 +36,14 @@ const NAV_LINKS = [
 export default function HomePage() {
   const [selected, setSelected] = useState<SuburbSearchResult[]>([])
   const navigate = useNavigate()
+  const navigation = useSuburbNavigation()
   const smUp = useMediaQuery(SM_UP)
   const popular = usePopularSuburbs(8)
   const tenure = useSuburbTenureBatch(smUp ? (popular.data ?? []).slice(0, 4).map(s => s.salCode) : [])
   const topTenure = tenure.data?.find(t => t.salCode === popular.data?.[0]?.salCode)
 
   function handleAdd(suburb: SuburbSearchResult) {
+    if (!selected.length) navigation.detail(suburb.salCode)
     setSelected(prev =>
       prev.some(s => s.salCode === suburb.salCode) ? prev : [...prev, suburb]
     )
@@ -137,6 +140,10 @@ export default function HomePage() {
               onAdd={handleAdd}
               onRemove={handleRemove}
               onCompare={handleCompare}
+              onActionIntent={() => {
+                if (selected.length === 1) navigation.detail(selected[0].salCode)
+                if (selected.length > 1) navigation.compare(selected.map(suburb => suburb.salCode))
+              }}
               onNearby={handleNearby}
               onClear={() => setSelected([])}
             />
@@ -199,7 +206,7 @@ export default function HomePage() {
               to the suburbs it used.
             </p>
           </div>
-          <AgentChat tall />
+          <HomeAgentChat />
         </div>
       </section>
 

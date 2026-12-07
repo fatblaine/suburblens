@@ -1,24 +1,30 @@
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
+import LoadErrorBoundary from './components/LoadErrorBoundary'
+import { loadComparePage, loadSuburbDetailPage } from './lib/routeImports'
+import { seedPrerenderedTenure } from './lib/prerenderTenure'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { DAY, persistenceMaxAge } from './lib/queryPolicy'
 import { createPublicQueryClient } from './lib/queryClient'
 import { PERSISTENCE_BUSTER, publicPersister } from './lib/queryPersistence'
 import HomePage from './pages/HomePage'
-import SuburbDetailPage from './pages/SuburbDetailPage'
-import ComparePage from './pages/ComparePage'
-import MapPage from './pages/MapPage'
-import LoginPage from './pages/LoginPage'
-import ResetPasswordPage from './pages/ResetPasswordPage'
-import PrivacyPage from './pages/PrivacyPage'
-import AboutPage from './pages/AboutPage'
-import MethodologyPage from './pages/MethodologyPage'
-import BrowsePage from './pages/BrowsePage'
-import RedirectPage from './pages/RedirectPage'
 import AuthBadge from './components/AuthBadge'
 import { trackPageView } from './lib/analytics'
 
+const SuburbDetailPage = lazy(loadSuburbDetailPage)
+const ComparePage = lazy(loadComparePage)
+const MapPage = lazy(() => import('./pages/MapPage'))
+const LoginPage = lazy(() => import('./pages/LoginPage'))
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'))
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage'))
+const AboutPage = lazy(() => import('./pages/AboutPage'))
+const MethodologyPage = lazy(() => import('./pages/MethodologyPage'))
+const BrowsePage = lazy(() => import('./pages/BrowsePage'))
+const RedirectPage = lazy(() => import('./pages/RedirectPage'))
+
 const queryClient = createPublicQueryClient()
+const prerenderSeed = document.getElementById('suburb-tenure-seed')
+seedPrerenderedTenure(queryClient, location.pathname, prerenderSeed?.textContent ?? null)
 
 // GA4 is loaded with send_page_view:false, so in-app navigations report nothing
 // unless we send page_view ourselves. Must live inside BrowserRouter (uses
@@ -36,6 +42,18 @@ function RouteTracker() {
   return null
 }
 
+function RouteContent({ children }: { children: React.ReactNode }) {
+  const { pathname } = useLocation()
+  return (
+    <LoadErrorBoundary resetKey={pathname}>
+      <Suspense fallback={<main className="min-h-screen px-6 py-24 text-muted" role="status">Loading page…</main>}>
+        {children}
+        <RouteTracker />
+      </Suspense>
+    </LoadErrorBoundary>
+  )
+}
+
 export default function App() {
   return (
     <PersistQueryClientProvider client={queryClient} persistOptions={{
@@ -48,31 +66,32 @@ export default function App() {
       },
     }}>
       <BrowserRouter>
-        <RouteTracker />
         <AuthBadge />
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <RouteContent>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
 
-          {/* Every data page is public: a shared link has to open cold, and
-              /api/suburbs/* serves all of this without a token anyway.
-              Signing in only buys the AI assistant. */}
-          <Route path="/" element={<HomePage />} />
-          <Route path="/suburb/:salCode" element={<SuburbDetailPage />} />
-          <Route path="/suburbs" element={<BrowsePage />} />
-          <Route path="/compare" element={<ComparePage />} />
-          <Route path="/map" element={<MapPage />} />
+            {/* Every data page is public: a shared link has to open cold, and
+                /api/suburbs/* serves all of this without a token anyway.
+                Signing in only buys the AI assistant. */}
+            <Route path="/" element={<HomePage />} />
+            <Route path="/suburb/:salCode" element={<SuburbDetailPage />} />
+            <Route path="/suburbs" element={<BrowsePage />} />
+            <Route path="/compare" element={<ComparePage />} />
+            <Route path="/map" element={<MapPage />} />
 
-          {/* Promo short links: /r/:code resolves via Supabase, then does a
-              full-page redirect to the UTM'd target. See short-link-plan.md. */}
-          <Route path="/r/:code" element={<RedirectPage />} />
+            {/* Promo short links: /r/:code resolves via Supabase, then does a
+                full-page redirect to the UTM'd target. See short-link-plan.md. */}
+            <Route path="/r/:code" element={<RedirectPage />} />
 
-          {/* Must stay reachable signed-out: the Chrome Web Store listing links
-              here, and reviewers open it without an account. */}
-          <Route path="/privacy" element={<PrivacyPage />} />
-          <Route path="/about" element={<AboutPage />} />
-          <Route path="/methodology" element={<MethodologyPage />} />
-        </Routes>
+            {/* Must stay reachable signed-out: the Chrome Web Store listing links
+                here, and reviewers open it without an account. */}
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/about" element={<AboutPage />} />
+            <Route path="/methodology" element={<MethodologyPage />} />
+          </Routes>
+        </RouteContent>
       </BrowserRouter>
     </PersistQueryClientProvider>
   )

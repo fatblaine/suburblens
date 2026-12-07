@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useId, useRef } from 'react'
 import { useSuburbSearch, maybeWarmup } from '../api/suburbs'
 import type { SuburbSearchResult } from '../types/api'
 import { shortSuburbName } from '../lib/trend'
@@ -8,22 +8,26 @@ interface Props {
   onAdd: (suburb: SuburbSearchResult) => void
   onRemove: (salCode: string) => void
   onCompare: () => void
+  onActionIntent?: () => void
   onNearby: () => void
   /** Clears every selected suburb. When given, the phone action bar shows "Clear". */
   onClear?: () => void
 }
 
-export default function SearchBox({ selected, onAdd, onRemove, onCompare, onNearby, onClear }: Props) {
+export default function SearchBox({ selected, onAdd, onRemove, onCompare, onActionIntent, onNearby, onClear }: Props) {
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [open, setOpen] = useState(false)
+  const [activeCode, setActiveCode] = useState<string>()
+  const listId = useId()
+  const normalized = query.trim()
 
   const wrapperRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query), 300)
+    const timer = setTimeout(() => setDebouncedQuery(normalized), 180)
     return () => clearTimeout(timer)
-  }, [query])
+  }, [normalized])
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -35,11 +39,13 @@ export default function SearchBox({ selected, onAdd, onRemove, onCompare, onNear
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  const { data: results, isPending } = useSuburbSearch(debouncedQuery)
+  const settled = normalized === debouncedQuery
+  const { data: results, isFetching, isError, refetch } = useSuburbSearch(normalized, open && settled)
 
   function handleSelect(suburb: SuburbSearchResult) {
     onAdd(suburb)
     setQuery('')
+    setActiveCode(undefined)
     setOpen(false)
   }
 
@@ -61,11 +67,20 @@ export default function SearchBox({ selected, onAdd, onRemove, onCompare, onNear
         : null
 
   const selectedCodes = new Set(selected.map(s => s.salCode))
-  const showDropdown = open && debouncedQuery.trim().length >= 2
+  const showDropdown = open && normalized.length >= 2
+  const choices = (results ?? []).filter(result => !selectedCodes.has(result.salCode))
+  const active = choices.findIndex(result => result.salCode === activeCode)
+  const searching = !results && (!settled || isFetching)
 
   return (
     <div
       ref={wrapperRef}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setOpen(false)
+          setActiveCode(undefined)
+        }
+      }}
       className="w-full rounded-2xl bg-surface border border-white/[0.07] p-2.5 shadow-[0_20px_40px_-12px_rgba(0,0,0,0.5)]"
     >
       {/* Positioning context for the dropdown: anchor it to the input, not the whole box */}
@@ -78,19 +93,41 @@ export default function SearchBox({ selected, onAdd, onRemove, onCompare, onNear
           <input
             type="text"
             value={query}
+            role="combobox"
             aria-label="Search a suburb"
+            aria-autocomplete="list"
+            aria-expanded={showDropdown}
+            aria-controls={showDropdown ? listId : undefined}
+            aria-activedescendant={showDropdown && active >= 0 ? `${listId}-${activeCode}` : undefined}
             placeholder="Search a suburb, e.g. Glebe…"
             onChange={(e) => {
               setQuery(e.target.value)
+              setActiveCode(undefined)
               setOpen(true)
             }}
             onKeyDown={(e) => {
-              // With a single result, Enter selects it directly — no mouse needed.
-              if (e.key === 'Enter' && showDropdown && !isPending && results?.length === 1) {
-                const only = results[0]
-                if (!selectedCodes.has(only.salCode)) {
+              if (e.nativeEvent.isComposing) return
+              if (e.key === 'Escape' && open) {
+                e.preventDefault()
+                setOpen(false)
+                setActiveCode(undefined)
+              }
+              if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && normalized.length >= 2) {
+                e.preventDefault()
+                setOpen(true)
+                if (!choices.length) return
+                const next = e.key === 'ArrowDown'
+                  ? (active + 1) % choices.length
+                  : (active <= 0 ? choices.length - 1 : active - 1)
+                const code = choices[next].salCode
+                setActiveCode(code)
+                document.getElementById(`${listId}-${code}`)?.scrollIntoView?.({ block: 'nearest' })
+              }
+              if (e.key === 'Enter' && showDropdown) {
+                const choice = choices[active] ?? (choices.length === 1 ? choices[0] : undefined)
+                if (choice) {
                   e.preventDefault()
-                  handleSelect(only)
+                  handleSelect(choice)
                 }
               }
             }}
@@ -101,33 +138,37 @@ export default function SearchBox({ selected, onAdd, onRemove, onCompare, onNear
 
         {showDropdown && (
           <div className="absolute top-full left-0 right-0 mt-2 bg-surface-2 border border-white/12 rounded-xl shadow-2xl shadow-black/50 z-20 overflow-hidden">
-            {isPending && (
-              <div className="px-4 py-3 text-sm text-faint">Searching…</div>
+            <div id={listId} role="listbox" aria-label="Suburb results" aria-busy={searching} className="max-h-72 overflow-y-auto">
+              {results?.map(suburb => {
+                const alreadyAdded = selectedCodes.has(suburb.salCode)
+                const highlighted = activeCode === suburb.salCode && !alreadyAdded
+                return (
+                  <div
+                    id={`${listId}-${suburb.salCode}`}
+                    key={suburb.salCode}
+                    role="option"
+                    aria-selected={highlighted}
+                    aria-disabled={alreadyAdded}
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => { if (!alreadyAdded) handleSelect(suburb) }}
+                    className={`w-full px-4 py-3 border-b border-white/[0.06] last:border-0 ${alreadyAdded ? 'opacity-40' : 'cursor-pointer hover:bg-white/5'} ${highlighted ? 'bg-white/10' : ''}`}
+                  >
+                    <span className="font-medium text-fg">{suburb.salName}</span>
+                    <span className="ml-2 text-sm text-faint">{suburb.stateName} · {suburb.gccsaName}</span>
+                    {alreadyAdded && <span className="ml-2 font-mono text-xs text-lemon">Added</span>}
+                  </div>
+                )
+              })}
+            </div>
+            {searching && <div role="status" className="px-4 py-3 text-sm text-faint">Searching…</div>}
+            {settled && !isFetching && !isError && results?.length === 0 && (
+              <div role="status" className="px-4 py-3 text-sm text-faint">No suburbs found.</div>
             )}
-
-            {!isPending && results?.length === 0 && (
-              <div className="px-4 py-3 text-sm text-faint">No suburbs found.</div>
+            {settled && isError && (
+              <div role="status" className="px-4 py-3 text-sm text-muted">
+                Search could not refresh. <button type="button" className="text-lemon underline" onClick={() => void refetch()}>Retry</button>
+              </div>
             )}
-
-            {results?.map((suburb) => {
-              const alreadyAdded = selectedCodes.has(suburb.salCode)
-              return (
-                <button
-                  key={suburb.salCode}
-                  onClick={() => handleSelect(suburb)}
-                  disabled={alreadyAdded}
-                  className="w-full text-left px-4 py-3 hover:bg-white/5 transition-colors border-b border-white/[0.06] last:border-0 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <span className="font-medium text-fg">{suburb.salName}</span>
-                  <span className="ml-2 text-sm text-faint">
-                    {suburb.stateName} · {suburb.gccsaName}
-                  </span>
-                  {alreadyAdded && (
-                    <span className="ml-2 font-mono text-xs text-lemon">Added</span>
-                  )}
-                </button>
-              )
-            })}
           </div>
         )}
       </div>
@@ -163,6 +204,7 @@ export default function SearchBox({ selected, onAdd, onRemove, onCompare, onNear
           {/* Tablet/desktop: the action sits inside the card. */}
           <button
             onClick={action.onClick}
+            onFocus={onActionIntent}
             className="hidden sm:block mt-2.5 w-full py-3.5 bg-lemon hover:brightness-95 text-ink font-display font-semibold rounded-xl transition-all"
           >
             {action.label}
@@ -182,6 +224,7 @@ export default function SearchBox({ selected, onAdd, onRemove, onCompare, onNear
             </div>
             <button
               onClick={action.onClick}
+              onFocus={onActionIntent}
               className="w-full min-h-[52px] px-4 bg-lemon text-ink font-display font-semibold text-base rounded-xl truncate"
             >
               {action.shortLabel}

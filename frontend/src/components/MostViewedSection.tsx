@@ -1,3 +1,4 @@
+import { useSuburbNavigation } from '../lib/suburbNavigation'
 import { Link } from 'react-router-dom'
 import { usePopularSuburbs } from '../api/suburbs'
 import type { SuburbSearchResult, TenureResponse } from '../types/api'
@@ -48,6 +49,7 @@ function AddButton({ row, onAdd, className = '' }: { row: Row; onAdd: () => void
 // pills already cover it. The card opens the profile and the + button feeds
 // the search box, so the guide never starts a flow of its own.
 export default function MostViewedSection({ selected, onAdd, tenureData }: Props) {
+  const navigation = useSuburbNavigation()
   const { data: popular, isError } = usePopularSuburbs(8)
   const top = (popular ?? []).slice(0, 4)
 
@@ -97,7 +99,14 @@ export default function MostViewedSection({ selected, onAdd, tenureData }: Props
               <div key={r.suburb.salCode} className="relative flex flex-col rounded-2xl bg-surface border border-white/[0.07] transition-colors hover:border-lemon/30">
                 {/* flex column + mt-auto: names may wrap, but every card's
                     numbers and bar sit on the same baseline at the bottom. */}
-                <Link to={`/suburb/${r.suburb.salCode}`} title={r.suburb.salName} className="flex-1 flex flex-col p-[22px] text-fg">
+                <Link
+                  to={`/suburb/${r.suburb.salCode}`}
+                  title={r.suburb.salName}
+                  className="flex-1 flex flex-col p-[22px] text-fg"
+                  onFocus={() => navigation.detail(r.suburb.salCode)}
+                  onPointerEnter={event => { if (event.pointerType === 'mouse') navigation.detail(r.suburb.salCode, 120) }}
+                  onPointerLeave={navigation.cancelHover}
+                >
                   <span className={`font-mono text-[11px] ${r.rank === 1 ? 'text-lemon' : 'text-faint'}`}>#{r.rank}</span>
                   <div className="mt-2 pr-12">
                     <span className="font-display font-semibold text-[19px]">{r.name}</span>{' '}

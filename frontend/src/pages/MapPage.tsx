@@ -1,3 +1,4 @@
+import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import * as maplibregl from 'maplibre-gl'
@@ -141,6 +142,7 @@ export default function MapPage() {
   const navigate = useNavigate()
   const mapContainer = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
+  const styleReady = useRef<Promise<boolean> | null>(null)
   // Raw GeoJSON for the currently-loaded city — lets search look a suburb up by
   // salCode and compute its bounds without re-querying the map source.
   const featuresRef = useRef<MapFeatureCollection | null>(null)
@@ -166,7 +168,14 @@ export default function MapPage() {
     setError(null)
 
     try {
-      const geojson = await queryClient.fetchQuery(heatmapOptions(targetCity))
+      const [geojson, ready] = await Promise.all([
+        queryClient.fetchQuery(heatmapOptions(targetCity)),
+        styleReady.current,
+      ])
+      if (!ready) {
+        if (generation === loadGeneration.current && map.current === m) setError('Could not load the base map. Reload the page to try again.')
+        return false
+      }
       if (generation !== loadGeneration.current || map.current !== m) return false
       if (featuresRef.current === geojson && m.getSource('suburbs')) return true
       featuresRef.current = geojson
@@ -226,6 +235,14 @@ export default function MapPage() {
       zoom: CITY_CENTERS.sydney.zoom,
     })
     map.current = m
+    let finishStyle!: (ready: boolean) => void
+    styleReady.current = new Promise(resolve => { finishStyle = resolve })
+    const deadline = window.setTimeout(() => finishStyle(false), 12_000)
+    m.once('load', () => {
+      window.clearTimeout(deadline)
+      finishStyle(true)
+    })
+    void loadSuburbs('sydney')
 
     m.addControl(new maplibregl.NavigationControl(), 'top-right')
     m.on('error', (e) => { if (import.meta.env.DEV) console.error('[MapLibre]', e.error) })
@@ -255,13 +272,12 @@ export default function MapPage() {
       setPanel(toPanelSuburb(e.features[0].properties ?? {}))
     })
 
-    m.on('load', () => {
-      loadSuburbs('sydney')
-    })
-
     return () => {
+      window.clearTimeout(deadline)
+      finishStyle(false)
       m.remove()
       map.current = null
+      styleReady.current = null
     }
   }, [loadSuburbs])
 

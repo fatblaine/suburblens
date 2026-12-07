@@ -55,6 +55,25 @@ export default function TabDeck({
   // Track height follows the ACTIVE panel. Panels differ by ~2x (Housing is
   // roughly twice Local Area), and a flex row is as tall as its tallest child,
   // so without this a short tab would sit under a screenful of dead space.
+  const [mountedPanels, setMountedPanels] = useState(() => new Set([active]))
+
+  useEffect(() => {
+    const remember = (indices: number[]) => {
+      setMountedPanels(previous => {
+        if (indices.every(index => previous.has(index))) return previous
+        return new Set([...previous, ...indices])
+      })
+    }
+    remember([active])
+    const neighbors = [active - 1, active + 1].filter(index => index >= 0 && index < tabs.length)
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(() => remember(neighbors), { timeout: 1200 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const id = window.setTimeout(() => remember(neighbors), 400)
+    return () => window.clearTimeout(id)
+  }, [active, tabs.length])
+
   const [height, setHeight] = useState<number>()
   const [canLeft, setCanLeft] = useState(false)
   const [canRight, setCanRight] = useState(false)
@@ -221,7 +240,9 @@ export default function TabDeck({
                         ${i === active ? '' : 'opacity-40'}`}
             style={geom ? { width: geom.card } : { width: '100%' }}
           >
-            {renderPanel(t.key)}
+            {i === active || mountedPanels.has(i) ? renderPanel(t.key) : (
+              <div className="h-36 rounded-2xl bg-surface" aria-hidden="true" />
+            )}
           </div>
         ))}
       </div>
