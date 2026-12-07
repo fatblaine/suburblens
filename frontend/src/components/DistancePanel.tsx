@@ -46,7 +46,7 @@ export default function DistancePanel({
   const shown = !collapsible || open
 
   // Out of scope / no centroid → 404 → hide the panel entirely.
-  if (isError) return null
+  if (isError && !data) return null
 
   if (isPending) {
     return (

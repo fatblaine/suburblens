@@ -1,7 +1,7 @@
-import { useRef, useState, useEffect } from 'react'
-import { useReactToPrint } from 'react-to-print'
+import { lazy, Suspense, useRef, useState, useEffect } from 'react'
+import LoadErrorBoundary from '../components/LoadErrorBoundary'
 import { useSearchParams, useNavigate } from 'react-router-dom'
-import { useSuburbTenureBatch, useSuburbLanguage, useSuburbBirthCountry, useSuburbEducation, useSuburbHousingMix, useSuburbCrime, useCompareReport, recordSuburbView } from '../api/suburbs'
+import { useSuburbTenureBatch, useSuburbLanguage, useSuburbBirthCountry, useSuburbEducation, useSuburbHousingMix, useSuburbCrime, recordSuburbView } from '../api/suburbs'
 import PageMeta from '../components/PageMeta'
 import ShiftIndexCard from '../components/ShiftIndexCard'
 import TenureChart from '../components/TenureChart'
@@ -10,7 +10,6 @@ import BirthCountryChart from '../components/BirthCountryChart'
 import EducationChart from '../components/EducationChart'
 import HousingMix from '../components/HousingMix'
 import CrimeChart from '../components/CrimeChart'
-import CompareReport from '../components/CompareReport'
 import DistancePanel from '../components/DistancePanel'
 import AmenitiesPanel from '../components/AmenitiesPanel'
 import LoadingSkeleton from '../components/LoadingSkeleton'
@@ -18,6 +17,8 @@ import BarListSkeleton from '../components/BarListSkeleton'
 import SegmentToggle from '../components/SegmentToggle'
 import Footer from '../components/Footer'
 import { track } from '../lib/analytics'
+
+const CompareExport = lazy(() => import('../components/CompareExport'))
 
 type CommunityTab = 'language' | 'birthcountry'
 
@@ -179,9 +180,7 @@ export default function ComparePage() {
 
   const { data, isPending, isError } = useSuburbTenureBatch(salCodes)
 
-  // Data + DOM node for the print-only PDF report (see CompareReport.tsx).
-  const report = useCompareReport(salCodes, data)
-  const printRef = useRef<HTMLDivElement>(null)
+  const [exportKey, setExportKey] = useState<string>()
 
   // Names arrive with the batch response; before that fall back to a generic
   // title rather than flashing the salCodes, which mean nothing to a reader.
@@ -194,30 +193,13 @@ export default function ComparePage() {
     ? `Side-by-side ABS Census comparison of ${names.join(', ')} — tenure trends, housing mix, languages, countries of birth, and education.`
     : 'Compare Sydney and Melbourne suburbs side by side using ABS Census data.'
 
-  // Default PDF file name. Cap at 3 names so it never grows unwieldy.
-  const documentTitle = names.length
-    ? `SuburbLens — ${names.slice(0, 3).join(' vs ')}${names.length > 3 ? ` +${names.length - 3} more` : ''}`
-    : 'SuburbLens Comparison'
-
-  // 3+ suburbs get wide fast, so print those in landscape. Width below is the
-  // A4 printable area (page − 2×12mm margin) at 96dpi, so the report fills the
-  // page without overflowing/clipping. `html/body` is forced white because the
-  // app's global dark background would otherwise print behind the report.
-  const landscape = (data?.length ?? 0) >= 3
-  const reportWidthPx = landscape ? 1024 : 700
-  const pageStyle = `
-    @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 12mm; }
-    html, body { background: #ffffff !important; }
-    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-  `
-  const handleExport = useReactToPrint({ contentRef: printRef, documentTitle, pageStyle })
-
   // Count a comparison once its data resolves — one event per distinct set of
   // suburbs, not per re-render or refetch.
   // This is the page the home-page search actually lands on, so it is also where
   // most suburb views happen — every code in the URL counts as one view for the
   // popular-suburbs list (recordSuburbView dedupes per tab on its own).
   const compareKey = salCodes.join(',')
+  const exporting = exportKey === compareKey
   const firedRef = useRef('')
   useEffect(() => {
     if (!data || firedRef.current === compareKey) return
@@ -255,12 +237,12 @@ export default function ComparePage() {
             <button
               onClick={() => {
                 track('report_export', { page: 'compare', count: salCodes.length })
-                handleExport()
+                setExportKey(compareKey)
               }}
-              disabled={report.isPending}
+              disabled={exporting}
               className="shrink-0 inline-flex items-center gap-2 rounded-lg bg-lemon px-4 py-2 text-sm font-semibold text-ink transition-colors hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {report.isPending ? 'Preparing…' : 'Export PDF'}
+              {exporting ? 'Preparing…' : 'Export PDF'}
             </button>
           )}
         </div>
@@ -328,14 +310,12 @@ export default function ComparePage() {
 
       </div>
 
-      {/* Print-only PDF report: rendered off-screen (has real layout so
-          react-to-print can measure it) and printed on its own via handleExport. */}
-      {data && (
-        <div aria-hidden className="pointer-events-none fixed left-[-10000px] top-0">
-          <div ref={printRef}>
-            <CompareReport rows={report.rows} widthPx={reportWidthPx} />
-          </div>
-        </div>
+      {data && exporting && (
+        <LoadErrorBoundary resetKey={compareKey}>
+          <Suspense fallback={null}>
+            <CompareExport salCodes={salCodes} tenure={data} onDone={() => setExportKey(undefined)} />
+          </Suspense>
+        </LoadErrorBoundary>
       )}
     </div>
   )

@@ -53,26 +53,30 @@ function profileQuery<T>(kind: ProfileKind, salCode: string | undefined) {
     }
 }
 
-export function useSuburbSearch(query: string) {
+export function useSuburbSearch(query: string, enabled = true) {
     const normalized = query.trim()
     return useQuery<SuburbSearchResult[]>({
         queryKey: publicKey('suburbSearch', normalized),
         queryFn: ({ signal }) => fetchJson<SuburbSearchResult[]>(
             `/api/suburbs/search?q=${encodeURIComponent(normalized)}`, 'Failed to search suburbs.', signal),
-        enabled: normalized.length >= 2,
+        enabled: enabled && normalized.length >= 2,
         ...CACHE_POLICY.search,
         retry: retryPublicQuery,
     })
 }
 
-export function useSuburbTenure(salCode: string | undefined, enabled = true) {
-    return useQuery({
+export function tenureOptions(salCode: string | undefined, enabled = true) {
+    return queryOptions({
         queryKey: publicKey('suburb-tenure', salCode),
         queryFn: ({ signal }) => fetchJson<TenureResponse>(`/api/suburbs/${salCode}/tenure`, 'Failed to fetch suburb tenure data.', signal),
         enabled: !!salCode && enabled,
         ...CACHE_POLICY.census,
         retry: retryPublicQuery,
     })
+}
+
+export function useSuburbTenure(salCode: string | undefined, enabled = true) {
+    return useQuery(tenureOptions(salCode, enabled))
 }
 
 export function useNearbySuburbs(salCode: string | undefined, limit = 5, enabled = false) {

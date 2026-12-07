@@ -30,21 +30,25 @@ describe('nearestIndex', () => {
 })
 
 describe('TabDeck', () => {
-  const renderDeck = (active: number) =>
-    render(
+  const deck = (active: number) =>
       <TabDeck
         tabs={TABS}
         active={active}
         onSelect={vi.fn()}
         idPrefix="SAL12345"
         renderPanel={key => <p>panel {key}</p>}
-      />,
-    )
+      />
 
-  it('renders every panel, not only the active one', () => {
-    renderDeck(0)
+  const renderDeck = (active: number) => render(deck(active))
+
+  it('keeps snap targets, mounts requested panels and retains them on return', () => {
+    const view = renderDeck(0)
     expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(3)
-    expect(screen.getByText('panel crime')).toBeInTheDocument()
+    expect(screen.queryByText('panel crime')).not.toBeInTheDocument()
+    view.rerender(deck(2))
+    const crime = screen.getByText('panel crime')
+    view.rerender(deck(0))
+    expect(screen.getByText('panel crime')).toBe(crime)
   })
 
   it('marks exactly the inactive panels inert', () => {
