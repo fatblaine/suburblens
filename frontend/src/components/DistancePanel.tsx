@@ -3,6 +3,9 @@ import { useSuburbDistances } from '../api/suburbs'
 import { CARD } from '../lib/theme'
 import type { PoiDistance } from '../types/api'
 
+const PREVIEW_ROWS = 3
+const ROW = 'flex min-h-14 items-center justify-between gap-3 border-t border-white/[0.06] py-2 first:border-t-0'
+
 // Straight-line distance to key POIs (universities + CBD) for one suburb.
 // Shown on both the detail page (inside SuburbCard) and the compare page.
 
@@ -13,13 +16,13 @@ function formatDistance(m: number): string {
 function PoiRow({ poi }: { poi: PoiDistance }) {
   const isCbd = poi.category === 'cbd'
   return (
-    <li className="flex items-center justify-between gap-3 py-2 border-t border-white/[0.06] first:border-t-0">
+    <li className={ROW}>
       <div className="min-w-0">
         <span className="block text-sm text-fg font-sans truncate" title={poi.name}>
           {poi.shortName || poi.name}
         </span>
         <span
-          className={`font-mono text-[10px] uppercase tracking-wider ${isCbd ? 'text-lemon' : 'text-dim'}`}
+          className={`block font-mono text-[10px] uppercase tracking-wider ${isCbd ? 'text-lemon' : 'text-dim'}`}
         >
           {isCbd ? 'City centre' : 'University'}
         </span>
@@ -41,30 +44,14 @@ export default function DistancePanel({
   collapsible?: boolean
   defaultOpen?: boolean
 }) {
-  const { data, isPending, isError } = useSuburbDistances(salCode)
+  const { data, isPending } = useSuburbDistances(salCode)
   const [open, setOpen] = useState(defaultOpen)
   const shown = !collapsible || open
+  const distances = data?.distances ?? []
+  const preview = collapsible ? distances : distances.slice(0, PREVIEW_ROWS)
+  const remaining = collapsible ? [] : distances.slice(PREVIEW_ROWS)
 
-  // Out of scope / no centroid → 404 → hide the panel entirely.
-  if (isError && !data) return null
-
-  if (isPending) {
-    return (
-      <div className={CARD + ' p-6'}>
-        <div className="animate-pulse space-y-3">
-          <div className="h-3 w-24 bg-white/10 rounded" />
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="flex items-center justify-between gap-3">
-              <div className="h-3 w-28 bg-white/10 rounded" />
-              <div className="h-3 w-12 bg-white/10 rounded" />
-            </div>
-          ))}
-        </div>
-      </div>
-    )
-  }
-
-  if (!data || data.distances.length === 0) return null
+  if (collapsible && !isPending && !distances.length) return null
 
   const header = (
     <>
@@ -74,7 +61,7 @@ export default function DistancePanel({
   )
 
   return (
-    <div className={CARD + ' p-6'}>
+    <div className={CARD + ' p-6'} aria-busy={isPending}>
       {collapsible ? (
         <button
           type="button"
@@ -96,11 +83,31 @@ export default function DistancePanel({
 
       {shown && (
         <>
-          <ul className="mt-4">
-            {data.distances.map(poi => (
-              <PoiRow key={poi.code} poi={poi} />
-            ))}
-          </ul>
+          <div className={`mt-4 ${collapsible ? '' : 'min-h-42'}`}>
+            {isPending ? (
+              <ul aria-hidden="true" className="animate-pulse motion-reduce:animate-none">
+                {Array.from({ length: PREVIEW_ROWS }, (_, index) => (
+                  <li key={index} className={ROW}>
+                    <span className="h-4 w-28 rounded bg-surface-3" />
+                    <span className="h-4 w-12 rounded bg-surface-3" />
+                  </li>
+                ))}
+              </ul>
+            ) : preview.length ? (
+              <ul>{preview.map(poi => <PoiRow key={poi.code} poi={poi} />)}</ul>
+            ) : <p className="text-sm text-muted">Distance data is unavailable for this suburb.</p>}
+          </div>
+
+          {!collapsible && (
+            <div className="mt-2 min-h-8">
+              {remaining.length > 0 && (
+                <details>
+                  <summary className="min-h-8 cursor-pointer py-1.5 text-sm font-medium text-fg">Show all {distances.length} locations</summary>
+                  <ul>{remaining.map(poi => <PoiRow key={poi.code} poi={poi} />)}</ul>
+                </details>
+              )}
+            </div>
+          )}
 
           <p className="mt-4 text-xs text-faint">Straight-line distance, not travel time.</p>
         </>

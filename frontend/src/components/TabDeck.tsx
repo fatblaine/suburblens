@@ -74,7 +74,6 @@ export default function TabDeck({
     return () => window.clearTimeout(id)
   }, [active, tabs.length])
 
-  const [height, setHeight] = useState<number>()
   const [canLeft, setCanLeft] = useState(false)
   const [canRight, setCanRight] = useState(false)
 
@@ -113,13 +112,12 @@ export default function TabDeck({
   // so it would paint at the tallest panel's height before settling down.
   useLayoutEffect(() => {
     const panel = panelRefs.current[active]
-    if (!panel) return
+    const track = trackRef.current
+    if (!panel || !track) return
 
     const measure = () => {
-      const h = panel.offsetHeight
-      // Guard the no-op: jsdom reports 0, and sub-pixel churn would otherwise
-      // re-render on every observer tick.
-      setHeight(prev => (h > 0 && (prev === undefined || Math.abs(prev - h) > 1) ? h : prev))
+      const height = panel.offsetHeight
+      if (height > 0 && track.style.height !== `${height}px`) track.style.height = `${height}px`
     }
     measure()
 
@@ -187,7 +185,7 @@ export default function TabDeck({
     settleTimer.current = setTimeout(commit, 120)
   }
 
-  useEffect(updateFades, [updateFades, tabs.length, height, geom])
+  useEffect(updateFades, [updateFades, tabs.length, geom])
 
   useEffect(() => {
     window.addEventListener('resize', updateFades)
@@ -208,18 +206,14 @@ export default function TabDeck({
       <div
         ref={trackRef}
         onScroll={onScroll}
-        style={{
-          ...(height ? { height } : null),
-          ...(geom ? { paddingLeft: geom.peek, paddingRight: geom.peek } : null),
-        }}
+        style={geom ? { paddingLeft: geom.peek, paddingRight: geom.peek } : undefined}
         // items-start is load-bearing: the default `stretch` would size every
         // panel to the tallest one and make the measurement above meaningless.
         // overflow-y-hidden because overflow-x-auto forces the other axis to a
         // scroll container anyway — this clips the taller peeking neighbour
         // rather than letting it stretch the deck.
-        className={`flex items-start overflow-x-auto overflow-y-hidden overscroll-x-contain snap-x snap-mandatory
-                    [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden
-                    ${reducedMotion ? '' : 'transition-[height] duration-200'}`}
+        className="flex items-start overflow-x-auto overflow-y-hidden overscroll-x-contain snap-x snap-mandatory
+                   [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
       >
         {tabs.map((t, i) => (
           <div

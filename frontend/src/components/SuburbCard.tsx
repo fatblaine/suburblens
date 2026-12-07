@@ -8,7 +8,7 @@ import BirthCountryChart from './BirthCountryChart'
 import EducationChart from './EducationChart'
 import HousingMix from './HousingMix'
 import CrimeChart from './CrimeChart'
-import LoadingSkeleton from './LoadingSkeleton'
+import SuburbDetailSkeleton, { DENSITY_HEIGHT } from './SuburbDetailSkeleton'
 import BarListSkeleton from './BarListSkeleton'
 import NearbySuburbs from './NearbySuburbs'
 import DistancePanel from './DistancePanel'
@@ -275,12 +275,11 @@ function densityTier(pct: number): { label: string; className: string } {
 }
 
 function DensitySection({ salCode }: { salCode: string }) {
-  const { data, isPending, isError } = useSuburbDensity(salCode)
-
-  if (isError && !data) return null
+  const { data, isPending } = useSuburbDensity(salCode)
+  const panel = `${PANEL} ${DENSITY_HEIGHT}`
 
   if (isPending) return (
-    <div className={PANEL}>
+    <div className={panel} aria-busy="true">
       <div className="animate-pulse space-y-2">
         <div className="h-3 w-1/3 rounded bg-white/10" />
         <div className="h-7 w-1/2 rounded bg-white/10" />
@@ -289,7 +288,12 @@ function DensitySection({ salCode }: { salCode: string }) {
     </div>
   )
 
-  if (!data || data.personsPerSqkm == null) return null
+  if (!data || data.personsPerSqkm == null) return (
+    <div className={panel}>
+      <p className="font-mono text-[11px] uppercase tracking-wider text-faint">Population density</p>
+      <p className="mt-2 text-sm text-muted">Density data is unavailable for this suburb.</p>
+    </div>
+  )
 
   const city = data.gccsaName ?? ''
   const density = Math.round(data.personsPerSqkm)
@@ -297,7 +301,7 @@ function DensitySection({ salCode }: { salCode: string }) {
   const tier = bench ? densityTier(bench.percentileRank) : null
 
   return (
-    <div className={PANEL}>
+    <div className={panel}>
       <div className="flex items-baseline justify-between gap-3">
         <p className="font-mono text-[11px] uppercase tracking-wider text-faint">
           Population density · {data.censusYear}
@@ -346,13 +350,13 @@ export default function SuburbCard({ salCode, onAdd, onRemove, defaultNearbyExpa
   const [searchParams, setSearchParams] = useSearchParams()
   // Stacked cards keep their tab locally; only the URL suburb writes to `?tab=`.
   const [localKey, setLocalKey] = useState('overview')
+  const tabs = TABS
+  const wantedKey = syncUrl ? (searchParams.get('tab') ?? 'overview') : localKey
+  const active = Math.max(0, tabs.findIndex(t => t.key === wantedKey))
+  const activeKey = tabs[active].key
 
   if (isPending) {
-    return (
-      <div className={PANEL}>
-        <LoadingSkeleton />
-      </div>
-    )
+    return <SuburbDetailSkeleton overview={activeKey === 'overview'} />
   }
 
   if (!data) {
@@ -364,13 +368,6 @@ export default function SuburbCard({ salCode, onAdd, onRemove, defaultNearbyExpa
     )
   }
 
-  const tabs = TABS
-
-  // Address tabs by key, not index, so ?tab= links survive tab reordering.
-  // An unknown key falls back to 0.
-  const wantedKey = syncUrl ? (searchParams.get('tab') ?? 'overview') : localKey
-  const active = Math.max(0, tabs.findIndex(t => t.key === wantedKey))
-  const activeKey = tabs[active].key
   const prevIdx = (active - 1 + tabs.length) % tabs.length
   const nextIdx = (active + 1) % tabs.length
 

@@ -9,6 +9,13 @@ export const CARD =
 export const SURFACE_2 =
   'bg-surface-2 border border-white/10 rounded-xl'
 
+export const TYPOGRAPHY = {
+  pageTitle: 'font-display text-3xl font-bold leading-tight tracking-tight sm:text-4xl lg:text-5xl',
+  sectionTitle: 'font-display text-2xl font-bold leading-tight tracking-tight sm:text-3xl',
+  cardTitle: 'font-display text-xl font-bold leading-tight tracking-tight',
+  dataValue: 'font-display text-2xl font-semibold leading-tight tracking-tight tabular-nums',
+} as const
+
 /** Tenure & data colours (hex, for Recharts / inline styles). */
 export const COLORS = {
   owned: '#3fb97f',
