@@ -6,6 +6,7 @@ import HomePage from './HomePage'
 import { createPublicQueryClient } from '../lib/queryClient'
 import { publicKey } from '../lib/queryPolicy'
 import { mapView } from '../lib/mapView'
+import { BELOW_MD } from '../lib/useMediaQuery'
 import type { MapFocusRequest } from '../components/MapExplorer'
 
 let leaderboardError = false
@@ -95,6 +96,32 @@ it('adds a lower-ranked suburb to the comparison and asks the map to focus on it
   expect(card.getByText('7 views')).toBeVisible()
   expect(mapView.readComparison().map(item => item.salCode)).toEqual(['10003'])
   expect(screen.getByRole('searchbox')).toHaveAttribute('data-focus-code', '10003')
+  dispose()
+})
+
+it('loads the compact mobile leaderboard only when opened and preserves comparison actions', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === BELOW_MD, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  }))
+  const { fetcher, dispose } = renderHome()
+  const toggle = screen.getByRole('button', { name: 'What others are looking at this month' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(fetcher).not.toHaveBeenCalled()
+
+  fireEvent.click(toggle)
+  const list = within(await screen.findByRole('list'))
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(list.getAllByRole('listitem')).toHaveLength(4)
+  expect(list.getByText('Sydney · 7 views')).toBeVisible()
+  expect(list.getByRole('link', { name: 'View details for Test suburb 3' })).toHaveAttribute('href', '/suburb/10003')
+  expect(fetcher.mock.calls.map(([url]) => new URL(url, 'https://example.test').pathname)).toEqual(['/api/suburbs/popular'])
+
+  fireEvent.click(list.getByRole('button', { name: 'Add Test suburb 3 to compare' }))
+  expect(list.getByRole('button', { name: 'Test suburb 3 is in the comparison' })).toBeDisabled()
+  expect(screen.getByRole('searchbox')).toHaveAttribute('data-focus-code', '10003')
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('list')).not.toBeInTheDocument()
   dispose()
 })
 

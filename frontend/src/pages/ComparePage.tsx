@@ -1,6 +1,6 @@
-import { lazy, Suspense, useRef, useState, useEffect } from 'react'
+import { lazy, Suspense, useRef, useState, useEffect, useLayoutEffect } from 'react'
 import LoadErrorBoundary from '../components/LoadErrorBoundary'
-import { useSearchParams, useNavigate } from 'react-router-dom'
+import { useSearchParams, useNavigate, useNavigationType } from 'react-router-dom'
 import { useSuburbTenureBatch, useSuburbLanguage, useSuburbBirthCountry, useSuburbEducation, useSuburbHousingMix, useSuburbCrime, recordSuburbView } from '../api/suburbs'
 import PageMeta from '../components/PageMeta'
 import ShiftIndexCard from '../components/ShiftIndexCard'
@@ -176,7 +176,12 @@ function CommunitySection({ salCode }: { salCode: string }) {
 export default function ComparePage() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
+  const navigationType = useNavigationType()
   const salCodes = searchParams.getAll('codes')
+
+  useLayoutEffect(() => {
+    if (navigationType !== 'POP') window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+  }, [navigationType])
 
   const { data, isPending, isError } = useSuburbTenureBatch(salCodes)
 
