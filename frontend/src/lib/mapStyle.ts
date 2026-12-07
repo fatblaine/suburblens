@@ -1,7 +1,6 @@
 import type * as maplibregl from 'maplibre-gl'
 
-// Shared by MapPage and the home page's MapPreview so both shade suburbs
-// identically.
+// Shared colors for the suburb map and its legend.
 
 /** Free dark basemap, no token. */
 export const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/dark'

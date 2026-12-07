@@ -39,7 +39,7 @@ export default function AuthBadge({ inline = false }: { inline?: boolean } = {})
     <div
       className={
         inline
-          ? 'flex items-center gap-2 font-mono text-xs min-w-0'
+          ? 'flex min-w-0 items-center gap-2 text-sm font-medium'
           : 'fixed top-[calc(env(safe-area-inset-top)+0.75rem)] right-3 z-50 flex items-center gap-2 font-mono text-xs'
       }
     >

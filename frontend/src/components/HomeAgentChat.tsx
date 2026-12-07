@@ -20,7 +20,7 @@ export default function HomeAgentChat() {
     return () => observer.disconnect()
   }, [canChat, requested])
 
-  const control = 'block w-full rounded-xl border border-white/15 py-3.5 text-center font-medium text-fg'
+  const control = 'block w-full rounded-xl border border-white/15 py-3.5 text-center text-sm font-semibold text-fg'
   if (!canChat) return <Link to="/login" className={control}>Log in to use the AI assistant</Link>
 
   return (

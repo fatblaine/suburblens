@@ -50,41 +50,19 @@ export default function AmenitiesPanel({
   collapsible?: boolean
   defaultOpen?: boolean
 }) {
-  const { data, isPending, isError } = useSuburbAmenities(salCode)
+  const { data, isPending } = useSuburbAmenities(salCode)
   const [open, setOpen] = useState(defaultOpen)
   const shown = !collapsible || open
 
-  // Out of scope → 404 → hide the panel entirely (same as DistancePanel).
-  if (isError && !data) return null
+  if (collapsible && !isPending && !data) return null
 
-  if (isPending) {
-    return (
-      <div className={CARD + ' p-6'}>
-        <div className="animate-pulse space-y-3">
-          <div className="h-3 w-28 bg-white/10 rounded" />
-          <div className="h-5 w-40 bg-white/10 rounded" />
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="space-y-1.5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="h-3 w-24 bg-white/10 rounded" />
-                <div className="h-3 w-8 bg-white/10 rounded" />
-              </div>
-              <div className="h-1 w-full bg-white/10 rounded-full" />
-            </div>
-          ))}
-        </div>
-      </div>
-    )
-  }
-
-  if (!data) return null
-
-  const { counts, benchmark } = data
-  const city = data.gccsaName ?? ''
-  const max = Math.max(counts.food, counts.nightlife, counts.grocery)
+  const counts = data?.counts
+  const benchmark = data?.benchmark
+  const city = data?.gccsaName ?? ''
+  const max = counts ? Math.max(counts.food, counts.nightlife, counts.grocery) : 0
   // Zero is a real answer here (383 in-scope suburbs are national park, water or
   // industrial land), so say so rather than rendering three empty bars.
-  const isEmpty = counts.total === 0
+  const isEmpty = counts?.total === 0
   const tier = benchmark && !isEmpty ? amenityTier(benchmark.percentileRank) : null
 
   // The tier badge stays in the header so a collapsed card still says something.
@@ -113,7 +91,7 @@ export default function AmenitiesPanel({
   )
 
   return (
-    <div className={CARD + ' p-6'}>
+    <div className={`${CARD} p-6 ${collapsible ? '' : 'min-h-[390px] sm:min-h-[368px]'}`} aria-busy={isPending}>
       {collapsible ? (
         <button
           type="button"
@@ -127,7 +105,25 @@ export default function AmenitiesPanel({
         header
       )}
 
-      {shown && (isEmpty ? (
+      {shown && (isPending ? (
+        <div aria-hidden="true" className="animate-pulse motion-reduce:animate-none">
+          <div className="mt-4 h-9 w-20 rounded bg-surface-3" />
+          <ul className="mt-3">
+            {ROWS.map(row => (
+              <li key={row.key} className="min-h-12 border-t border-white/[0.06] py-2 first:border-t-0">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm text-muted">{row.label}</span>
+                  <span className="h-3 w-8 rounded bg-surface-3" />
+                </div>
+                <div className="mt-1.5 h-1 rounded-full bg-track" />
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 h-4 w-3/4 rounded bg-surface-3" />
+        </div>
+      ) : !counts ? (
+        <p className="mt-4 text-sm text-muted">Amenity data is unavailable for this suburb.</p>
+      ) : isEmpty ? (
         <p className="mt-4 text-sm text-muted">
           No mapped shops, cafés or venues inside this suburb&rsquo;s boundary — it is
           most likely parkland, water or non-residential land.
@@ -151,7 +147,7 @@ export default function AmenitiesPanel({
             <p className="mt-3 text-sm text-muted">
               More per km&sup2; than{' '}
               <span className="text-fg">{Math.round(benchmark.percentileRank * 100)}%</span> of {city} suburbs
-              {data.totalPerSqkm != null && (
+              {data?.totalPerSqkm != null && (
                 <span className="text-faint"> · {data.totalPerSqkm.toFixed(1)}/km&sup2;</span>
               )}
             </p>
