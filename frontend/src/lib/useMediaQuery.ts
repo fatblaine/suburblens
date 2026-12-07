@@ -20,3 +20,4 @@ export function useMediaQuery(query: string): boolean {
 
 /** Tailwind's `sm` breakpoint (640px) and up. */
 export const SM_UP = '(min-width: 640px)'
+export const BELOW_MD = '(width < 48rem)'

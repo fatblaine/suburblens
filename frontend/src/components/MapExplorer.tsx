@@ -11,6 +11,7 @@ import type { SuburbSearchResult } from '../types/api'
 import { MAP_STYLE_URL, NO_DATA, RSI_COLOR_EXPR } from '../lib/mapStyle'
 import { TYPOGRAPHY } from '../lib/theme'
 import { shortSuburbName } from '../lib/trend'
+import { BELOW_MD, useMediaQuery } from '../lib/useMediaQuery'
 import { useReducedMotion } from '../lib/useReducedMotion'
 import { mapView, type MapCity as City, type MapSurface, type MapMetric as Metric } from '../lib/mapView'
 
@@ -158,6 +159,7 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const reduceMotion = useReducedMotion()
+  const mobile = useMediaQuery(BELOW_MD)
   const [initialView] = useState(() => mapView.read(surface))
   const [city, setCity] = useState<City>(initialView?.city ?? 'sydney')
   const [metric, setMetric] = useState<Metric>(initialView?.metric ?? 'rsi')
@@ -170,7 +172,9 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
   const metricRef = useRef(metric)
   const selectedCode = useRef(initialView?.salCode ?? null)
   const mapContainer = useRef<HTMLDivElement>(null)
-  const mobileSheet = useRef<HTMLDivElement>(null)
+  const desktopPreview = useRef<HTMLDivElement>(null)
+  const mobilePreview = useRef<HTMLDivElement>(null)
+  const revealSelection = useRef(false)
   const map = useRef<maplibregl.Map | null>(null)
   const marker = useRef<maplibregl.Marker | null>(null)
   const styleReady = useRef<Promise<boolean> | null>(null)
@@ -179,7 +183,7 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
   const loadGeneration = useRef(0)
   const selectionIntent = useRef(0)
 
-  const select = useCallback((props: Record<string, unknown>, anchor: [number, number]) => {
+  const select = useCallback((props: Record<string, unknown>, anchor: [number, number], reveal = false) => {
     const m = map.current
     const suburb = toPanelSuburb(props)
     if (!m || !suburb.salCode || !m.getLayer('suburbs-selected')) return
@@ -192,6 +196,7 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
     tag.setAttribute('aria-hidden', 'true')
     marker.current = new maplibregl.Marker({ element: tag, anchor: 'bottom', offset: [0, -6] })
       .setLngLat(anchor).addTo(m)
+    revealSelection.current = reveal
     setSelection({ suburb, anchor })
     setPanelOpen(true)
     performance.mark(`map:${surface}:summary-ready`)
@@ -309,7 +314,7 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
       const feature = event.features?.[0]
       if (!feature?.properties || loadedCity.current !== cityRef.current) return
       selectionIntent.current++
-      select(feature.properties, [event.lngLat.lng, event.lngLat.lat])
+      select(feature.properties, [event.lngLat.lng, event.lngLat.lat], true)
     })
     const intent = selectionIntent.current
     void loadSuburbs(target).then(ok => {
@@ -333,20 +338,13 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
   }, [attempt, initialView, loadSuburbs, select, surface])
 
   useLayoutEffect(() => {
-    const m = map.current
-    const sheet = mobileSheet.current
-    if (!m || !sheet || !selection || !panelOpen) return
-    function revealSelection() {
-      if (!m || !sheet || !selection || getComputedStyle(sheet).position !== 'absolute') return
-      const point = m.project(selection.anchor)
-      const safeBottom = sheet.getBoundingClientRect().top - m.getContainer().getBoundingClientRect().top - 32
-      if (point.y > safeBottom) m.panBy([0, point.y - safeBottom], { duration: 0 })
+    if (!revealSelection.current) return
+    revealSelection.current = false
+    const preview = mobilePreview.current
+    if (mobile && preview && preview.getBoundingClientRect().bottom > window.innerHeight) {
+      preview.scrollIntoView({ block: 'nearest', behavior: 'instant' })
     }
-    revealSelection()
-    const observer = new ResizeObserver(revealSelection)
-    observer.observe(sheet)
-    return () => observer.disconnect()
-  }, [panelOpen, selection])
+  }, [mobile, selection])
 
   function clearSelection() {
     selectedCode.current = null
@@ -384,7 +382,7 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
     if (!bounds || !feature?.properties || !map.current) return
     const anchor: [number, number] = [(bounds[0][0]+bounds[1][0])/2, (bounds[0][1]+bounds[1][1])/2]
     map.current.fitBounds(bounds, { padding: 58, maxZoom: 13, duration: 0 })
-    select(feature.properties, anchor)
+    select(feature.properties, anchor, true)
   }
 
   const focusFromGuide = useEffectEvent(focusSuburb)
@@ -418,19 +416,19 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
 
   const inComparison = !!comparison && comparison.suburbs.some(suburb => suburb.salCode === selection?.suburb.salCode)
   const cityName = city === 'sydney' ? 'Greater Sydney' : 'Greater Melbourne'
-  const summary = selection && panelOpen
+  const onCompare = comparison && selection ? () => {
+    const { salCode, salName, stateName } = selection.suburb
+    if (inComparison) comparison.remove(salCode)
+    else comparison.add({ salCode, salName, stateName, gccsaName: cityName })
+  } : undefined
+  const summary = !mobile && selection && panelOpen
     ? <SuburbSummary key={selection.suburb.salCode} suburb={selection.suburb} metric={metric} cityName={cityName}
-        inComparison={inComparison} onClose={closePanel} onViewDetails={viewDetails}
-        onCompare={comparison ? () => {
-          const { salCode, salName, stateName } = selection.suburb
-          if (inComparison) comparison.remove(salCode)
-          else comparison.add({ salCode, salName, stateName, gccsaName: cityName })
-        } : undefined} />
+        inComparison={inComparison} onClose={closePanel} onViewDetails={viewDetails} onCompare={onCompare} />
     : null
   return (
     <div className="rounded-2xl border border-white/10 bg-surface"
       onKeyDown={event => {
-        const inPreview = mobileSheet.current?.contains(event.target as Node) || event.target === map.current?.getCanvas()
+        const inPreview = !mobile && (desktopPreview.current?.contains(event.target as Node) || event.target === map.current?.getCanvas())
         if (event.key === 'Escape' && !event.defaultPrevented && panelOpen && inPreview) closePanel()
       }}>
       <div className="relative z-30 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-white/10 p-2 sm:p-3 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:gap-x-4">
@@ -451,7 +449,7 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
           ))}
         </div>
       </div>
-      {comparison && comparison.suburbs.length > 0 && <ComparisonBar comparison={comparison} />}
+      {!mobile && comparison && comparison.suburbs.length > 0 && <ComparisonBar comparison={comparison} />}
       <div className="relative grid min-w-0 md:grid-cols-[minmax(0,1fr)_280px] lg:grid-cols-[minmax(0,1fr)_308px]">
         <div className="relative isolate min-w-0 overflow-hidden bg-[#172b36] md:rounded-bl-2xl [&_.maplibregl-ctrl-group_button]:h-11 [&_.maplibregl-ctrl-group_button]:w-11">
           <div ref={mapContainer} aria-label="Suburb boundaries"
@@ -471,34 +469,34 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
             </div>
           )}
         </div>
-        <div ref={mobileSheet} className={`${summary
-          ? 'absolute inset-x-1.5 bottom-8 z-20 max-h-[calc(100%-5rem)] overflow-y-auto overscroll-contain rounded-xl border border-white/15 bg-surface p-2.5 shadow-xl'
-          : 'hidden md:block'} md:relative md:inset-auto md:z-auto md:min-w-0 md:max-h-none md:overflow-hidden md:rounded-none md:border-0 md:border-l md:border-white/10 md:p-0 md:shadow-none`}>
-          <div className="md:absolute md:inset-4 md:flex md:flex-col md:gap-4 md:overflow-y-auto">
-          {summary ?? (
-            <div className="rounded-lg border border-white/10 bg-surface-2 p-3">
-              {selection ? (
-                <button type="button" className={SECONDARY_ACTION} onClick={() => setPanelOpen(true)}>
-                  Show {shortSuburbName(selection.suburb.salName)}
-                </button>
-              ) : (
-                <>
-                  <p className={`text-fg ${TYPOGRAPHY.cardTitle}`}>Select a suburb</p>
-                  <p className="mt-1 text-sm text-muted">Click a region or search by name.</p>
-                </>
+        {!mobile && (
+          <div ref={desktopPreview} className="relative hidden min-w-0 border-l border-white/10 md:block">
+            <div className="absolute inset-4 flex flex-col gap-4 overflow-y-auto">
+              {summary ?? (
+                <div className="rounded-lg border border-white/10 bg-surface-2 p-3">
+                  {selection ? (
+                    <button type="button" className={SECONDARY_ACTION} onClick={() => setPanelOpen(true)}>
+                      Show {shortSuburbName(selection.suburb.salName)}
+                    </button>
+                  ) : (
+                    <>
+                      <p className={`text-fg ${TYPOGRAPHY.cardTitle}`}>Select a suburb</p>
+                      <p className="mt-1 text-sm text-muted">Click a region or search by name.</p>
+                    </>
+                  )}
+                </div>
               )}
+              <div className="mt-auto"><Legend metric={metric} /></div>
             </div>
-          )}
-            <div className="mt-auto hidden md:block"><Legend metric={metric} /></div>
           </div>
-        </div>
-      </div>
-      <div className="border-t border-white/10 px-3 md:hidden">
-        {!summary && selection && (
-          <button type="button" onClick={() => setPanelOpen(true)} className="min-h-11 max-w-full truncate text-left text-sm font-semibold text-lemon">
-            Show {shortSuburbName(selection.suburb.salName)}
-          </button>
         )}
+      </div>
+      {mobile && comparison && comparison.suburbs.length > 0 && <MobileComparisonBar comparison={comparison} />}
+      {mobile && selection && (
+        <MobileSuburbSummary key={selection.suburb.salCode} ref={mobilePreview} suburb={selection.suburb}
+          metric={metric} cityName={cityName} inComparison={inComparison} onCompare={onCompare} onViewDetails={viewDetails} />
+      )}
+      <div className="border-t border-white/10 px-3 md:hidden">
         <details className="group">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-sm font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
             Map legend <span aria-hidden="true" className="transition-transform group-open:rotate-180 motion-reduce:transition-none">⌄</span>
@@ -526,11 +524,43 @@ function ComparisonBar({ comparison }: { comparison: MapComparison }) {
         </button>
       ))}
       {comparison.suburbs.length > 1 ? (
-        <button type="button" className={`ml-auto bg-lemon text-ink hover:bg-lemon/85 ${MAP_ACTION}`}
-          onFocus={comparison.prefetch} onClick={comparison.open}>Compare {comparison.suburbs.length} suburbs →</button>
+        <CompareSuburbsButton comparison={comparison} />
       ) : (
         <p className="text-xs text-muted">Add one more suburb.</p>
       )}
+    </div>
+  )
+}
+
+function CompareSuburbsButton({ comparison }: { comparison: MapComparison }) {
+  return (
+    <button type="button" className={`ml-auto bg-lemon text-ink hover:bg-lemon/85 ${MAP_ACTION}`}
+      onFocus={comparison.prefetch} onClick={comparison.open}>Compare {comparison.suburbs.length} suburbs →</button>
+  )
+}
+
+function MobileComparisonBar({ comparison }: { comparison: MapComparison }) {
+  const listId = useId()
+  const [showList, setShowList] = useState(false)
+  const count = comparison.suburbs.length
+  return (
+    <div className="border-t border-white/10 bg-ink/40 px-2 py-1.5 sm:px-3" aria-label="Suburbs to compare" role="group">
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" className={SECONDARY_ACTION} aria-expanded={showList} aria-controls={listId}
+          onClick={() => setShowList(value => !value)}>
+          {count} selected <span aria-hidden="true" className={`inline-block ${showList ? 'rotate-180' : ''}`}>⌄</span>
+        </button>
+        {count > 1 ? <CompareSuburbsButton comparison={comparison} /> : <p className="pr-1 text-xs text-muted">Add one more suburb</p>}
+      </div>
+      <ul id={listId} hidden={!showList} className="mt-1 divide-y divide-white/10">
+        {comparison.suburbs.map(suburb => (
+          <li key={suburb.salCode} className="flex min-h-11 items-center justify-between gap-2 pl-2 text-sm text-fg">
+            <span>{shortSuburbName(suburb.salName)}</span>
+            <button type="button" aria-label={`Remove ${shortSuburbName(suburb.salName)} from comparison`}
+              onClick={() => comparison.remove(suburb.salCode)} className={`${SECONDARY_ACTION} min-w-11`}>×</button>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -662,18 +692,20 @@ function PercentileMarker({ rank, label, crime }: { rank: number; label: string;
   )
 }
 
-function SuburbSummary({ suburb, metric, cityName, inComparison, onCompare, onClose, onViewDetails }: {
+interface SuburbSummaryProps {
   suburb: PanelSuburb
   metric: Metric
   cityName: string
   inComparison: boolean
   onCompare?: () => void
-  onClose: () => void
   onViewDetails: () => void
-}) {
+}
+
+function SuburbSummary({ suburb, metric, cityName, inComparison, onCompare, onClose, onViewDetails }:
+  SuburbSummaryProps & { onClose: () => void }) {
   return (
-    <aside aria-label="Selected suburb" className="flex flex-col gap-1.5 md:gap-3">
-      <div className="sticky -top-2.5 z-10 flex items-start justify-between gap-2 bg-surface py-1 md:static md:py-0">
+    <aside aria-label="Selected suburb" className="flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className={`text-fg ${TYPOGRAPHY.cardTitle}`}>{shortSuburbName(suburb.salName)}</h3>
           <p className="text-xs text-muted">{suburb.stateName}</p>
@@ -683,30 +715,7 @@ function SuburbSummary({ suburb, metric, cityName, inComparison, onCompare, onCl
           ×
         </button>
       </div>
-      <dl className="divide-y divide-white/10 rounded-lg border border-white/10 bg-surface-2">
-        {mapIndicators(suburb).map(indicator => (
-          <div key={indicator.id} className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 py-1.5 md:min-h-16 md:px-3">
-            <dt className="flex min-w-0 items-center gap-2">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
-                className={`size-5 shrink-0 md:size-6 ${indicator.id === metric ? 'text-lemon' : 'text-muted'}`}>
-                <path d={indicator.icon} />
-              </svg>
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold leading-tight text-fg">{indicator.label}</span>
-                <span className="block text-xs leading-tight text-muted">{indicator.unit}</span>
-              </span>
-            </dt>
-            <dd className="text-right">
-              <span className={`${TYPOGRAPHY.dataValue} md:text-3xl ${indicator.id === metric ? 'text-lemon' : 'text-fg'}`}>
-                {indicator.value ?? <><span aria-hidden="true">—</span><span className="sr-only">No data</span></>}
-              </span>
-              {indicator.value != null && indicator.rank != null && indicator.rank >= 0 && indicator.rank <= 1 && (
-                <PercentileMarker rank={indicator.rank} label={`${indicator.label} in ${cityName}`} crime={indicator.id === 'crime'} />
-              )}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <SuburbMetrics suburb={suburb} metric={metric} cityName={cityName} />
       <div className={`grid gap-2 ${onCompare ? 'grid-cols-2' : ''}`}>
         <button type="button" onClick={onViewDetails}
           className={`${MAP_ACTION} bg-lemon/15 text-lemon hover:bg-lemon/25`}>
@@ -719,6 +728,70 @@ function SuburbSummary({ suburb, metric, cityName, inComparison, onCompare, onCl
         )}
       </div>
     </aside>
+  )
+}
+
+function MobileSuburbSummary({ ref, suburb, metric, cityName, inComparison, onCompare, onViewDetails }:
+  SuburbSummaryProps & { ref: React.Ref<HTMLDivElement> }) {
+  const detailsId = useId()
+  const [expanded, setExpanded] = useState(false)
+  const name = shortSuburbName(suburb.salName)
+  return (
+    <aside aria-label="Selected suburb" className="border-t border-white/10 px-2 py-1.5 sm:px-3">
+      <div ref={ref} className="flex items-center justify-between gap-2">
+        <button type="button" className={`${MAP_ACTION} flex min-w-0 flex-1 items-center gap-2 text-left text-fg hover:bg-surface-2`}
+          aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded(value => !value)}>
+          <span className="min-w-0">
+            <span className="block truncate font-display text-base font-semibold">{name}</span>
+            <span className="block text-xs font-normal text-muted">Suburb summary</span>
+          </span>
+          <span aria-hidden="true" className={`shrink-0 text-muted ${expanded ? 'rotate-180' : ''}`}>⌄</span>
+        </button>
+        {onCompare ? (
+          <button type="button" onClick={onCompare} className={SECONDARY_ACTION}
+            aria-label={inComparison ? `Remove ${name} from compare` : `Add ${name} to compare`}>
+            {inComparison ? 'Remove' : 'Add to compare'}
+          </button>
+        ) : (
+          <button type="button" onClick={onViewDetails} className={`${MAP_ACTION} bg-lemon/15 text-lemon hover:bg-lemon/25`}>Full profile →</button>
+        )}
+      </div>
+      <div id={detailsId} hidden={!expanded} className="space-y-2 py-2">
+        {expanded && <SuburbMetrics suburb={suburb} metric={metric} cityName={cityName} />}
+        {onCompare && (
+          <button type="button" onClick={onViewDetails} className={`${MAP_ACTION} w-full bg-lemon/15 text-lemon hover:bg-lemon/25`}>Full profile →</button>
+        )}
+      </div>
+    </aside>
+  )
+}
+
+function SuburbMetrics({ suburb, metric, cityName }: Pick<SuburbSummaryProps, 'suburb' | 'metric' | 'cityName'>) {
+  return (
+    <dl className="divide-y divide-white/10 rounded-lg border border-white/10 bg-surface-2">
+      {mapIndicators(suburb).map(indicator => (
+        <div key={indicator.id} className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 py-1.5 md:min-h-16 md:px-3">
+          <dt className="flex min-w-0 items-center gap-2">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
+              className={`size-5 shrink-0 md:size-6 ${indicator.id === metric ? 'text-lemon' : 'text-muted'}`}>
+              <path d={indicator.icon} />
+            </svg>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold leading-tight text-fg">{indicator.label}</span>
+              <span className="block text-xs leading-tight text-muted">{indicator.unit}</span>
+            </span>
+          </dt>
+          <dd className="text-right">
+            <span className={`${TYPOGRAPHY.dataValue} md:text-3xl ${indicator.id === metric ? 'text-lemon' : 'text-fg'}`}>
+              {indicator.value ?? <><span aria-hidden="true">—</span><span className="sr-only">No data</span></>}
+            </span>
+            {indicator.value != null && indicator.rank != null && indicator.rank >= 0 && indicator.rank <= 1 && (
+              <PercentileMarker rank={indicator.rank} label={`${indicator.label} in ${cityName}`} crime={indicator.id === 'crime'} />
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 
