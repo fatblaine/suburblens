@@ -190,6 +190,7 @@ export default function ComparePage() {
   // Names arrive with the batch response; before that fall back to a generic
   // title rather than flashing the salCodes, which mean nothing to a reader.
   const names = data?.map(d => d.salName) ?? []
+  const comparesAcrossCities = new Set(data?.map(suburb => suburb.gccsaName)).size > 1
   const shown = names.slice(0, 3).join(' vs ')
   const compareTitle = names.length
     ? `${shown}${names.length > 3 ? ` +${names.length - 3} more` : ''} — compare suburbs | SuburbLens`
@@ -264,6 +265,12 @@ export default function ComparePage() {
 
         {isError && (
           <p className="text-red-400">Failed to load comparison data. Please try again.</p>
+        )}
+
+        {comparesAcrossCities && (
+          <p className="mb-4 text-sm text-muted">
+            Compare crime figures within each city. NSW and Victoria record and classify incidents differently.
+          </p>
         )}
 
         {data && (

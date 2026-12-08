@@ -2,7 +2,8 @@ import {
   LineChart, Line, XAxis, YAxis, Tooltip,
   ResponsiveContainer, CartesianGrid,
 } from 'recharts'
-import type { CrimeResponse } from '../types/api'
+import type { CrimeResidentRate, CrimeResponse } from '../types/api'
+import ExternalLink from './ExternalLink'
 import { COLORS, TOOLTIP_STYLE } from '../lib/theme'
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -24,6 +25,45 @@ const CATEGORY_COLOR: Record<string, string> = {
   other:           '#7d8290',
 }
 
+const RATE_STATUS: Partial<Record<CrimeResidentRate['status'], string>> = {
+  below_population_threshold: 'Rates are withheld for suburbs with fewer than 2,000 residents.',
+  review_required: 'The population estimate for this suburb is under review.',
+  missing_population: 'A resident population estimate is unavailable for this suburb.',
+  population_period_unavailable: 'A population estimate has not been selected for this reporting period.',
+}
+
+const RATE_FORMAT = new Intl.NumberFormat('en-AU', { maximumFractionDigits: 1 })
+const POPULATION_DATE_FORMAT = new Intl.DateTimeFormat('en-AU', {
+  day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
+})
+
+function ResidentRate({ rate }: { rate: CrimeResidentRate }) {
+  const value = rate.status === 'available' ? rate.incidentsPer100k : null
+  const populationDate = rate.populationDate && POPULATION_DATE_FORMAT.format(new Date(rate.populationDate))
+
+  return (
+    <div className="rounded-lg bg-surface-2 border border-white/[0.07] p-4 space-y-1">
+      <p className="text-sm font-medium text-fg">Recorded incidents per 100,000 residents</p>
+      <p className="text-xs text-muted">Year ending 30 June {rate.yearEnding}</p>
+      {value != null ? (
+        <p className="font-display text-2xl text-fg tabular-nums">{RATE_FORMAT.format(value)}</p>
+      ) : (
+        <p className="text-sm text-muted">{RATE_STATUS[rate.status] ?? 'A population-adjusted rate is unavailable.'}</p>
+      )}
+      {populationDate && rate.populationSource && (
+        <p className="text-xs leading-5 text-muted">
+          Population estimate for {populationDate} ·{' '}
+          {rate.populationSourceUrl ? (
+            <ExternalLink href={rate.populationSourceUrl} className="underline underline-offset-2 hover:text-lemon">
+              {rate.populationSource}
+            </ExternalLink>
+          ) : rate.populationSource}
+        </p>
+      )}
+    </div>
+  )
+}
+
 export default function CrimeChart({ response }: { response: CrimeResponse }) {
   const periods = response.periods
   if (periods.length === 0) return null
@@ -42,7 +82,7 @@ export default function CrimeChart({ response }: { response: CrimeResponse }) {
       <div className="flex items-end justify-between flex-wrap gap-2">
         <div>
           <p className="font-mono text-xs uppercase tracking-wider text-faint">
-            Recorded incidents · year ending {latest.yearEnding}
+            Recorded incidents · year ending June {latest.yearEnding}
           </p>
           <p className="font-display text-3xl text-fg mt-1">
             {latest.total.toLocaleString()}
@@ -61,6 +101,10 @@ export default function CrimeChart({ response }: { response: CrimeResponse }) {
           </span>
         )}
       </div>
+
+      {response.residentRate?.yearEnding === latest.yearEnding && (
+        <ResidentRate rate={response.residentRate} />
+      )}
 
       {/* Benchmark vs the suburb's own city — ranked by count, not per person */}
       {response.benchmark && response.benchmark.cohortCount > 1 && (() => {
