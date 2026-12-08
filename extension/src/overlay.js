@@ -194,7 +194,7 @@ function housingPage({ tenure, density }) {
   const bm = density?.benchmark
   return [
     statRow(ICON.home, 'Renting share', `${fmt(rent.y2016)} → ${fmt(rent.y2021)}`, '2016→2021'),
-    statRow(ICON.trend, 'Residency Shift Index', tenure.residencyShiftIndex ?? '—', 'SuburbLens custom'),
+    statRow(ICON.trend, 'SuburbLens Index', tenure.residencyShiftIndex ?? '—', 'SuburbLens Custom'),
     density?.personsPerSqkm != null
       ? statRow(ICON.grid, 'Population density', num(Math.round(density.personsPerSqkm)), 'per km²')
       : '',

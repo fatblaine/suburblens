@@ -232,7 +232,7 @@ const HOME_BODY =
   `owned outright, owned with a mortgage, and rented across the 2011, 2016 and 2021 Censuses, so you can see ` +
   `the direction a neighbourhood is heading — not just where it stands today.</p>` +
   `<p>Every suburb has a profile bringing several Census dimensions together: tenure trends and the SuburbLens ` +
-  `Residency Shift Index, the main languages spoken at home, residents' countries of birth, education levels, ` +
+  `SuburbLens Index, the main languages spoken at home, residents' countries of birth, education levels, ` +
   `and recorded crime. You can compare suburbs side by side or view the whole city ` +
   `as a map.</p>` +
   `<p>It is built for new migrants and international students deciding where to live, and it is an independent, ` +
@@ -257,8 +257,8 @@ const ABOUT_BODY =
   `instead with tenure: the mix of homes owned outright, owned with a mortgage, and rented, tracked across ` +
   `three Census years. A suburb where renting climbed from 35% to 46% in five years is being absorbed by ` +
   `investors; one where mortgage ownership is growing is being moved into by young families. To summarise that ` +
-  `direction in one figure, SuburbLens computes a Residency Shift Index — a SuburbLens Custom heuristic, not an ` +
-  `official ABS statistic.</p>` +
+  `direction in one figure, the SuburbLens Index summarises how the balance between owning and renting has changed. ` +
+  `The interface labels this measure SuburbLens Custom.</p>` +
   `<h2 style="${H2}">Where the data comes from</h2>` +
   `<p>All figures come from public Australian government releases: the ABS Census of Population and Housing 2021 ` +
   `Time Series Profile (harmonised 2011/2016/2021) and General Community Profile, ABS Statistical Areas for ` +
@@ -273,12 +273,12 @@ const ABOUT_BODY =
 
 const METHOD_BODY =
   `<h1 style="${H1}">Methodology</h1>` +
-  `<p>How SuburbLens computes the Residency Shift Index, how suburbs map to ABS statistical areas, and the ` +
+  `<p>How the SuburbLens Index is calculated, how suburbs map to ABS statistical areas, and the ` +
   `years, sources and limitations behind every dataset.</p>` +
-  `<h2 style="${H2}">Residency Shift Index (SuburbLens Custom)</h2>` +
+  `<h2 style="${H2}">SuburbLens Index (SuburbLens Custom)</h2>` +
   `<p>Prices and rents in the Census age badly — a "median mortgage" can reflect a loan taken out a decade ago. ` +
   `Tenure — whether homes are owned outright, owned with a mortgage, or rented — is a structural signal that ` +
-  `does not go stale the same way. The Residency Shift Index compresses the direction of that change into one ` +
+  `does not go stale the same way. The SuburbLens Index compresses the direction of that change into one ` +
   `number: a weighted sum of the percentage-point change in each tenure share between the 2016 and 2021 ` +
   `Censuses — minus 1.0 times the change in rented share (rising rental = investor-driven, the main signal), ` +
   `plus 0.8 times the change in owned-with-mortgage share (young families entering), plus 0.3 times the change ` +
@@ -301,13 +301,13 @@ const METHOD_BODY =
 const SUBURBS_BODY =
   `<h1 style="${H1}">All suburbs</h1>` +
   `<p>Every suburb SuburbLens covers, across Greater Sydney and Greater Melbourne. Pick one to see its tenure ` +
-  `trend, community profile, education levels, and Residency Shift Index.</p>` +
+  `trend, community profile, education levels, and SuburbLens Index.</p>` +
   `<div style="margin-top:1rem">${suburbIndexLinks}</div>`
 
 const staticPages = [
   { file: 'index.html', path: '/', title: 'SuburbLens — see what a Sydney or Melbourne suburb is actually like', desc: 'Compare Sydney and Melbourne suburbs using ABS Census data — tenure trends, community languages, countries of birth, and education levels.', body: HOME_BODY },
   { file: 'about.html', path: '/about', title: 'About SuburbLens — Census-data suburb insight for Sydney & Melbourne', desc: "SuburbLens turns ABS Census data into a plain story of how a Sydney or Melbourne suburb is changing — who builds it, and where the data comes from.", body: ABOUT_BODY },
-  { file: 'methodology.html', path: '/methodology', title: 'Methodology | SuburbLens', desc: 'How SuburbLens computes the Residency Shift Index, how suburbs map to ABS statistical areas, and the years, sources and limitations behind every dataset.', body: METHOD_BODY },
+  { file: 'methodology.html', path: '/methodology', title: 'Methodology | SuburbLens', desc: 'How the SuburbLens Index is calculated, how suburbs map to ABS statistical areas, and the years, sources and limitations behind every dataset.', body: METHOD_BODY },
   { file: 'suburbs.html', path: '/suburbs', title: 'All suburbs | SuburbLens', desc: 'Browse every Greater Sydney and Greater Melbourne suburb covered by SuburbLens, A–Z, with a direct link to each suburb Census profile.', body: SUBURBS_BODY },
 ]
 

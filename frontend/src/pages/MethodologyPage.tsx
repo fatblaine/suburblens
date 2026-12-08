@@ -28,7 +28,7 @@ export default function MethodologyPage() {
     <div className="min-h-screen bg-ink">
       <PageMeta
         title="Methodology | SuburbLens"
-        description="How SuburbLens computes the Residency Shift Index, how suburbs map to ABS statistical areas, and the years, sources, and limitations behind every dataset."
+        description="How the SuburbLens Index is calculated, how suburbs map to ABS statistical areas, and the years, sources, and limitations behind every dataset."
       />
       <div className="mx-auto max-w-3xl px-5 py-14 sm:py-20">
         <Link
@@ -48,7 +48,7 @@ export default function MethodologyPage() {
           <div className="font-mono text-[11px] uppercase tracking-wider text-lemon mb-3">In short</div>
           <ul className="space-y-2 text-sm leading-relaxed text-muted">
             <li>
-              The <strong className="text-fg">Residency Shift Index</strong> is a SuburbLens heuristic — a
+              The <strong className="text-fg">SuburbLens Index</strong> is a SuburbLens heuristic — a
               single weighted number summarising how a suburb's housing tenure changed between the 2016 and
               2021 Censuses. It is not an official ABS statistic.
             </li>
@@ -66,16 +66,16 @@ export default function MethodologyPage() {
         </div>
 
         <div className="space-y-10">
-          <Section id="shift-index" title="Residency Shift Index (SuburbLens Custom)">
+          <Section id="shift-index" title="SuburbLens Index (SuburbLens Custom)">
             <p>
               Prices and rents in the Census age badly — a "median mortgage" can reflect a loan taken out a
               decade ago. <strong className="text-fg">Tenure</strong> — whether homes are owned outright, owned
               with a mortgage, or rented — is a structural signal that does not go stale the same way. The
-              Residency Shift Index compresses the direction of that change into one number.
+              SuburbLens Index compresses the direction of that change into one number.
             </p>
             <p>It is a weighted sum of the percentage-point change in each tenure share:</p>
             <pre className="overflow-x-auto rounded-xl border border-white/[0.07] bg-surface-2 p-4 font-mono text-xs leading-relaxed text-fg">
-{`Residency Shift Index =
+{`SuburbLens Index =
     −1.0 × Δ(rented %)                # rising rental = investor-driven (main signal)
     + 0.8 × Δ(owned-with-mortgage %)  # rising = young families entering
     + 0.3 × Δ(owned-outright %)       # rising = stabilising

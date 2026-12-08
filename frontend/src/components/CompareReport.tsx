@@ -270,9 +270,9 @@ export default function CompareReport({
           </tr>
         </thead>
 
-        {/* Residency Shift Index */}
+        {/* SuburbLens Index */}
         <tbody style={{ breakInside: 'avoid' }}>
-          <SectionHead span={span}>Residency Shift Index · SuburbLens Custom</SectionHead>
+          <SectionHead span={span}>SuburbLens Index · SuburbLens Custom</SectionHead>
           <CompareRow
             label="Index & trend"
             rows={rows}
@@ -449,12 +449,12 @@ export default function CompareReport({
         </tbody>
       </table>
 
-      {/* Disclaimer — required: Residency Shift Index must be labelled custom */}
+      {/* Explain how the SuburbLens Index is derived. */}
       <p style={S.note}>
         <strong style={{ color: '#111' }}>Highlighted</strong> = the highest value in that row;
         for crime, <strong style={{ color: '#1a7a4a' }}>green</strong> marks the lowest (fewest
         incidents) — only when every suburb is in the same city.<br />
-        <strong style={{ color: '#555' }}>Note:</strong> The Residency Shift Index is a SuburbLens
+        <strong style={{ color: '#555' }}>Note:</strong> The SuburbLens Index is a SuburbLens
         custom heuristic based on 2016→2021 tenure changes; it is not an official ABS metric.
         Housing mix is a 2021 ABS Census SAL-level snapshot and is not an investment
         recommendation.{' '}
