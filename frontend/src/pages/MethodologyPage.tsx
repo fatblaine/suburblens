@@ -160,6 +160,19 @@ export default function MethodologyPage() {
                 because Victoria does not record them as criminal incidents. Greater Melbourne: Victoria{' '}
                 <strong className="text-fg">Crime Statistics Agency</strong> (CSA).
               </Row>
+              <Row label="Population-adjusted crime">
+                Recorded incidents per 100,000 residents use the suburb's estimated population at
+                30 June 2025 for the year ending June 2026. SuburbLens allocates{' '}
+                <ExternalLink
+                  href="https://www.qgso.qld.gov.au/statistics/theme/population/population-estimates/regions"
+                  className="underline decoration-white/20 underline-offset-2 transition-colors hover:text-lemon"
+                >
+                  ABS SA1 population estimates published by QGSO
+                </ExternalLink>{' '}
+                to suburb boundaries using 2021 Census Mesh Block population weights.
+                Rates are withheld for estimates under review, missing population, or fewer than 2,000 residents.
+                Incidents involving visitors and commuters can raise the figure in CBDs and transport hubs.
+              </Row>
               <Row label="Local amenities">
                 <strong className="text-fg">OpenStreetMap</strong> points of interest (cafés, restaurants,
                 bars, pubs, supermarkets) counted inside the suburb (SAL) boundary.{' '}

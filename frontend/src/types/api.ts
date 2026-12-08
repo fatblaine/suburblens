@@ -175,6 +175,17 @@ export interface CrimeBenchmark {
   cohortCount: number      // suburbs in the cohort
 }
 
+export interface CrimeResidentRate {
+  yearEnding: number
+  incidentsPer100k: number | null
+  residentPopulation: number | null
+  populationDate: string | null
+  populationSource: string | null
+  populationSourceUrl: string | null
+  populationSourceVersion: string | null
+  status: 'available' | 'review_required' | 'below_population_threshold' | 'missing_population' | 'population_period_unavailable'
+}
+
 export interface CrimeResponse {
   salCode: string
   salName: string
@@ -182,6 +193,7 @@ export interface CrimeResponse {
   gccsaName: string
   periods: CrimePeriod[]       // ascending by yearEnding
   benchmark: CrimeBenchmark | null
+  residentRate?: CrimeResidentRate | null
   dataNote: string
 }
 
