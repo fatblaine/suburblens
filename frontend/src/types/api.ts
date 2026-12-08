@@ -194,6 +194,7 @@ export interface CrimeResponse {
   periods: CrimePeriod[]       // ascending by yearEnding
   benchmark: CrimeBenchmark | null
   residentRate?: CrimeResidentRate | null
+  residentRateBenchmark?: { percentileRank: number; cohortCount: number } | null
   dataNote: string
 }
 

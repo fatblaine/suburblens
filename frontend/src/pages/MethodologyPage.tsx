@@ -205,12 +205,12 @@ export default function MethodologyPage() {
                 regional areas, and the rest of Australia are out of scope.
               </li>
               <li>
-                <strong className="text-fg">Crime is ranked by volume, within each city.</strong> Rankings use
-                total recorded incidents, not a per-capita rate — larger and inner-city suburbs sit higher
-                simply because more people pass through them, not necessarily because they are less safe. A
-                Sydney suburb is ranked only against Sydney suburbs and a Melbourne suburb only against
-                Melbourne ones: NSW and Victoria classify and count offences differently, so a Sydney total
-                and a Melbourne total are not directly comparable.
+                <strong className="text-fg">Crime rates are ranked within each city.</strong> The percentile
+                compares suburbs with a published rate for the same reporting year. The map uses the latest
+                reporting year for each city and five colour bands, with cutoffs from that city's 20th, 40th,
+                60th and 80th percentiles. Darker colours represent higher recorded incident rates. Sydney
+                and Melbourne have separate rankings and map cutoffs because NSW and Victoria classify and
+                count offences differently.
               </li>
               <li>
                 <strong className="text-fg">Amenity counts are community-mapped, not a register.</strong>{' '}

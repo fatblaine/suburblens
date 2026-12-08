@@ -744,6 +744,7 @@ app.MapGet("/api/suburbs/{salCode}/crime", async (IDbConnection db, string salCo
         CohortCount: bench.CohortCount);
 
     CrimeResidentRate? residentRate = null;
+    CrimeResidentRateBenchmark? residentRateBenchmark = null;
     try
     {
         residentRate = await db.QuerySingleOrDefaultAsync<CrimeResidentRate>(@"
@@ -765,19 +766,35 @@ app.MapGet("/api/suburbs/{salCode}/crime", async (IDbConnection db, string salCo
         // Older databases can still serve the original counts during rollout.
     }
 
+    if (residentRate?.IncidentsPer100k is not null)
+    {
+        try
+        {
+            residentRateBenchmark = await db.QuerySingleOrDefaultAsync<CrimeResidentRateBenchmark>(@"
+                SELECT pct_rank AS PercentileRank, cohort_count AS CohortCount
+                FROM public.v_crime_resident_rate_benchmark
+                WHERE sal_code = @salCode AND year_ending = @yearEnding AND cohort_count > 1",
+                new { salCode, yearEnding = residentRate.YearEnding });
+        }
+        catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.UndefinedTable)
+        {
+            // The rate can be displayed before the ranking view is installed.
+        }
+    }
+
     return Results.Ok(new CrimeResponse(
         SalCode: first.SalCode, SalName: first.SalName,
         StateName: first.StateName, GccsaName: first.GccsaName,
         Periods: periods,
         Benchmark: benchmark,
         ResidentRate: residentRate,
+        ResidentRateBenchmark: residentRateBenchmark,
         DataNote: $"Recorded criminal incidents in {first.GccsaName} " +
                   (first.StateName == "New South Wales"
                       ? "(NSW BOCSAR, excluding transport regulatory offences), "
                       : "(VIC CSA), ") +
-                  "year ending June. Benchmarks rank suburbs by total incident " +
-                  $"count within {first.GccsaName}, not per person — larger and " +
-                  "inner-city suburbs sit higher by nature."));
+                  $"year ending June. The rate percentile compares suburbs with a published rate within {first.GccsaName}. " +
+                  "The incident-count benchmark ranks total recorded incidents."));
 });
 
 // density — SAL-level usual-resident population per km2 (gross density over the
@@ -891,9 +908,18 @@ app.MapGet("/api/suburbs/heatmap", async (IDbConnection db, string? city) =>
 
     // 2. Build the whole FeatureCollection in Postgres — no fragile C# string
     //    concatenation, so quotes in any field are correctly escaped by Postgres.
-    var geojson = await db.QuerySingleAsync<string>(@"
+    Task<string> QueryHeatmap(string rateRows) => db.QuerySingleAsync<string>($$"""
+        WITH current_crime_rates AS (
+            {{rateRows}}
+        )
         SELECT json_build_object(
             'type', 'FeatureCollection',
+            'crimeRateBands', (
+                SELECT COALESCE(json_object_agg(gccsa_code, json_build_object(
+                    'yearEnding', year_ending, 'cutoffs', cutoffs
+                )), '{}'::json)
+                FROM (SELECT DISTINCT gccsa_code, year_ending, cutoffs FROM current_crime_rates) bands
+            ),
             'features', COALESCE(json_agg(json_build_object(
                 'type', 'Feature',
                 'properties', json_build_object(
@@ -910,7 +936,11 @@ app.MapGet("/api/suburbs/heatmap", async (IDbConnection db, string? city) =>
                     -- Crime (latest year-ending, within-city percentile by count).
                     'crimePctRank',        cb.pct_rank,
                     'crimeTotalIncidents', cb.total_incidents::int,
-                    'crimeYearEnding',     cb.year_ending
+                    'crimeYearEnding',     cb.year_ending,
+                    'crimeIncidentsPer100k', cr.incidents_per_100k,
+                    'crimeRatePctRank',     CASE WHEN cr.cohort_count > 1 THEN cr.pct_rank END,
+                    'crimeRateYearEnding',  cr.year_ending,
+                    'crimeRateBand',        cr.map_band
                 ),
                 'geometry', ST_AsGeoJSON(ST_Simplify(s.geom::geometry, 0.001))::json
             )), '[]'::json)
@@ -929,9 +959,33 @@ app.MapGet("/api/suburbs/heatmap", async (IDbConnection db, string? city) =>
             FROM v_crime_benchmark
             ORDER BY sal_code, year_ending DESC
         ) cb ON cb.sal_code = s.sal_code
+        LEFT JOIN current_crime_rates cr ON cr.sal_code = s.sal_code
         WHERE s.gccsa_code = ANY(@gccsaFilter)
-          AND s.geom IS NOT NULL",
+          AND s.geom IS NOT NULL
+        """,
         new { gccsaFilter });
+
+    string geojson;
+    try
+    {
+        geojson = await QueryHeatmap("""
+            SELECT sal_code, gccsa_code, year_ending, incidents_per_100k,
+                   pct_rank, cohort_count, cutoffs, map_band
+            FROM public.v_crime_resident_rate_benchmark
+            WHERE is_latest_city_period AND gccsa_code = ANY(@gccsaFilter)
+            """);
+    }
+    catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.UndefinedTable)
+    {
+        // Serve the existing map during rollout without caching the temporary fallback in Redis.
+        geojson = await QueryHeatmap("""
+            SELECT NULL::text AS sal_code, NULL::text AS gccsa_code, NULL::smallint AS year_ending,
+                   NULL::numeric AS incidents_per_100k, NULL::float8 AS pct_rank, NULL::int AS cohort_count,
+                   NULL::numeric[] AS cutoffs, NULL::int AS map_band
+            WHERE false
+            """);
+        return Results.Content(geojson, "application/json");
+    }
 
     // Redis write failures fall back to the computed response.
     if (cache is not null)
@@ -1105,7 +1159,7 @@ public static class HeatmapScope
             "melbourne" => "melbourne",
             _ => "all",
         };
-        return ($"suburblens:{environment}:heatmap:v3:{revision}:{cacheKey}", GccsaScope.For(city));
+        return ($"suburblens:{environment}:heatmap:v4:{revision}:{cacheKey}", GccsaScope.For(city));
     }
 }
 
@@ -1350,9 +1404,11 @@ record CrimeResidentRate(
     string? PopulationDate, string? PopulationSource, string? PopulationSourceUrl,
     string? PopulationSourceVersion, string Status
 );
+record CrimeResidentRateBenchmark(double PercentileRank, int CohortCount);
 record CrimeResponse(
     string SalCode, string SalName, string StateName, string GccsaName,
-    CrimePeriod[] Periods, CrimeBenchmark? Benchmark, CrimeResidentRate? ResidentRate, string DataNote
+    CrimePeriod[] Periods, CrimeBenchmark? Benchmark, CrimeResidentRate? ResidentRate,
+    CrimeResidentRateBenchmark? ResidentRateBenchmark, string DataNote
 );
 record CrimeRow(
     string SalCode, string SalName, string StateName, string GccsaName,
