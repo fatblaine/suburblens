@@ -1,0 +1,144 @@
+{
+  "population_date": "2025-06-30",
+  "source_version": "qgso-2026-08-28-2025p",
+  "sources": [
+    {
+      "geographyVersion": "ASGS Edition 3 (2021)",
+      "licence": "CC BY 4.0",
+      "filename": "SA1_ERP_Australia_2011-2025p_ASGS2021.xlsx",
+      "sourcePage": "https://www.qgso.qld.gov.au/statistics/theme/population/population-estimates/regions",
+      "downloadUrl": "https://www.qgso.qld.gov.au/issues/5506/estimated-resident-population-sa1-abs-consultancy-sa1-australia-2011-2025p-asgs-edition-3-2021.xlsx",
+      "released": "2026-08-28",
+      "referenceDate": "2025-06-30",
+      "revision": "2025p (preliminary)",
+      "attributionSource": "ABS customised report distributed by QGSO; see workbook Licence conditions",
+      "sheets": [
+        "ASGS2021 ERP"
+      ],
+      "headerRow": 7,
+      "fields": [
+        "SA1",
+        "2025p"
+      ],
+      "verified2025NumericRecords": {
+        "NSW": 19750,
+        "VIC": 15482
+      },
+      "downloadedAt": "2026-12-07T19:34:16+08:00",
+      "bytes": 5843628,
+      "sha256": "02241bb2796c5bc0ac1d6626022db6f72a501204c8989a54912ac218950368d8"
+    },
+    {
+      "geographyVersion": "ASGS Edition 3 (2021)",
+      "licence": "CC BY 4.0",
+      "filename": "MB_2021_AUST.xlsx",
+      "sourcePage": "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/allocation-files",
+      "downloadUrl": "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/allocation-files/MB_2021_AUST.xlsx",
+      "released": "2021-07-20",
+      "referenceYear": 2021,
+      "licenceSource": "https://www.abs.gov.au/about/legislation-and-policy/copyright",
+      "sheets": [
+        "MB_2021_AUST"
+      ],
+      "headerRow": 1,
+      "fields": [
+        "MB_CODE_2021",
+        "SA1_CODE_2021",
+        "SA2_CODE_2021"
+      ],
+      "downloadedAt": "2026-12-07T19:33:15+08:00",
+      "bytes": 35322985,
+      "sha256": "cbfe8b98ed17c3be994f5635bd5fd4cc721b6f798d14f583c41a32c6b6973884"
+    },
+    {
+      "geographyVersion": "ASGS Edition 3 (2021)",
+      "licence": "CC BY 4.0",
+      "filename": "SAL_2021_AUST.xlsx",
+      "sourcePage": "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/allocation-files",
+      "downloadUrl": "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/allocation-files/SAL_2021_AUST.xlsx",
+      "released": "2021-10",
+      "releaseSource": "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs-edition-3/jul2021-jun2026",
+      "referenceYear": 2021,
+      "licenceSource": "https://www.abs.gov.au/about/legislation-and-policy/copyright",
+      "sheets": [
+        "SAL_2021_AUST"
+      ],
+      "headerRow": 1,
+      "fields": [
+        "MB_CODE_2021",
+        "SAL_CODE_2021"
+      ],
+      "downloadedAt": "2026-12-07T19:37:31+08:00",
+      "bytes": 20446326,
+      "sha256": "e6be7af2fc4670375d49dfd9d83c98d48eea5049d038327d8eea94b598c7c9a3"
+    },
+    {
+      "geographyVersion": "ASGS Edition 3 (2021)",
+      "licence": "CC BY 4.0",
+      "filename": "Mesh Block Counts, 2021.xlsx",
+      "sourcePage": "https://www.abs.gov.au/census/guide-census-data/mesh-block-counts/2021",
+      "downloadUrl": "https://www.abs.gov.au/census/guide-census-data/mesh-block-counts/2021/Mesh%20Block%20Counts%2C%202021.xlsx",
+      "released": "2022-06-28",
+      "referenceYear": 2021,
+      "licenceSource": "https://www.abs.gov.au/about/legislation-and-policy/copyright",
+      "sheets": [
+        "Table 1",
+        "Table 1.1",
+        "Table 2",
+        "Table 2.1"
+      ],
+      "headerRow": 7,
+      "fields": [
+        "MB_CODE_2021",
+        "Person"
+      ],
+      "downloadedAt": "2026-12-07T19:39:49+08:00",
+      "bytes": 15147466,
+      "sha256": "1ab520c2ff0e07ca88729258c30ee9f7a7133df113a81bac94812582f3b540a3"
+    }
+  ],
+  "inputs": {
+    "mesh_blocks": 201477,
+    "sal_mappings": 201477,
+    "census_mesh_blocks": 201477,
+    "erp_sa1s": 35232,
+    "mesh_blocks_without_sal": 0,
+    "mesh_blocks_without_census_count": 0,
+    "census_codes_outside_hierarchy": 0,
+    "invalid_population_values": {
+      "census_persons": 0,
+      "census_dwellings": 0,
+      "erp_2021": 0,
+      "erp": 0
+    }
+  },
+  "reconciliation": {
+    "sa1s_checked": 35232,
+    "sa1s_without_erp": 0,
+    "source_erp": 15666383.0,
+    "allocated": 15666371.0,
+    "unassigned": 12.0,
+    "max_absolute_error": 5.684341886080802e-14
+  },
+  "cities": {
+    "1GSYD": {
+      "suburbs": 921,
+      "with_erp": 920,
+      "review_required": 8,
+      "below_threshold": 310,
+      "meets_population_threshold": 603
+    },
+    "2GMEL": {
+      "suburbs": 572,
+      "with_erp": 572,
+      "review_required": 8,
+      "below_threshold": 182,
+      "meets_population_threshold": 382
+    }
+  },
+  "allocation_review_rows": 9021,
+  "output_sha256": {
+    "sal_population.csv": "e43bf955f37fbd19dc0146215fe6345a52bd3a4ab836eb9cf406e5da476c624e",
+    "allocation_review.csv": "71f0261d2b2d0ecab19541bf91d1d1a204ee7bb9291e9aa3fb886ed8ab6989ee"
+  }
+}
