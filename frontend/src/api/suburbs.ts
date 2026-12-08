@@ -44,9 +44,10 @@ const PROFILE: Record<ProfileKind, { path: string; error: string }> = {
 
 function profileQuery<T>(kind: ProfileKind, salCode: string | undefined) {
     const meta = PROFILE[kind]
+    const path = `/api/suburbs/${salCode}/${meta.path}`
     return {
-        queryKey: publicKey(`suburb-${meta.path}`, salCode),
-        queryFn: ({ signal }: { signal: AbortSignal }) => fetchJson<T>(`/api/suburbs/${salCode}/${meta.path}`, meta.error, signal),
+        queryKey: kind === 'crime' ? publicKey('suburb-crime', salCode, 'rate-rank') : publicKey(`suburb-${meta.path}`, salCode),
+        queryFn: ({ signal }: { signal: AbortSignal }) => fetchJson<T>(kind === 'crime' ? `${path}?rateVersion=1` : path, meta.error, signal),
         enabled: !!salCode,
         ...(kind === 'crime' ? CACHE_POLICY.crime : kind === 'amenities' ? CACHE_POLICY.amenities : CACHE_POLICY.census),
         retry: retryPublicQuery,
@@ -242,11 +243,20 @@ export function useSuburbTenureBatch(salCodes: string[]) {
 }
 
 export type HeatmapCity = 'sydney' | 'melbourne' | 'all'
+export interface CrimeRateBands {
+    yearEnding: number
+    cutoffs: number[]
+}
+
+type HeatmapData = FeatureCollection<Polygon | MultiPolygon> & {
+    crimeRateBands?: Partial<Record<'1GSYD' | '2GMEL', CrimeRateBands>>
+}
+
 export function heatmapOptions(city: HeatmapCity) {
     return queryOptions({
-        queryKey: publicKey('heatmap', city),
-        queryFn: ({ signal }) => fetchJson<FeatureCollection<Polygon | MultiPolygon>>(
-            `/api/suburbs/heatmap${city === 'all' ? '' : `?city=${city}`}`, 'Failed to load heatmap data.', signal),
+        queryKey: publicKey('heatmap', city, 'crime-rate'),
+        queryFn: ({ signal }) => fetchJson<HeatmapData>(
+            `/api/suburbs/heatmap?rateVersion=1${city === 'all' ? '' : `&city=${city}`}`, 'Failed to load heatmap data.', signal),
         ...CACHE_POLICY.heatmap,
         retry: retryPublicQuery,
     })
