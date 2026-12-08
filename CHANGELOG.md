@@ -1,5 +1,56 @@
 # Changelog
 
+## [3.0.0](https://github.com/fatblaine/suburblens/compare/suburblens-v2.3.0...suburblens-v3.0.0) (2026-12-08)
+
+
+### Features
+
+* **crime:** crime data update ([346b5d5](https://github.com/fatblaine/suburblens/commit/346b5d5a77b542d03f01efeac2de0515929ed64b))
+* **crime:** rank and map incidents per 100,000 residents ([ebec662](https://github.com/fatblaine/suburblens/commit/ebec6620c9170dd3134bfec30889756e9fa6eafc))
+* **crime:** rank and map incidents per 100,000 residents ([a118778](https://github.com/fatblaine/suburblens/commit/a11877893d4d69df52fd00a0eefb2fb4e05efb54))
+* **crime:** show recorded incidents per 100,000 residents ([2f44b2c](https://github.com/fatblaine/suburblens/commit/2f44b2ce90a82d515e45b8886b3fd8f7accb568b))
+* **crime:** show recorded incidents per 100,000 residents ([c6d53ef](https://github.com/fatblaine/suburblens/commit/c6d53efe5cb09f97c629c145256dffa7bb6f1f8b))
+* Enhance homepage with map lead and stable suburb details ([71e50cf](https://github.com/fatblaine/suburblens/commit/71e50cfb2e0e27a7b512205de4f976f5844d1daf))
+* **home:** lead with the map and stabilize suburb details ([70c57c3](https://github.com/fatblaine/suburblens/commit/70c57c3426efaa81147476415361a4a699de7722))
+* **home:** lead with the map and stabilize suburb details ([f64b7d2](https://github.com/fatblaine/suburblens/commit/f64b7d25d45713ab1c2335b7a93403741ffdd822))
+* **index:** rename the housing metric to suburblens index ([870a01e](https://github.com/fatblaine/suburblens/commit/870a01e9f40c2b5fc204f090a1f6dc73479cb71d))
+* **index:** rename the housing metric to suburblens index ([0bd1123](https://github.com/fatblaine/suburblens/commit/0bd11232ba7d803660d767a7a121547ab2442c5d))
+* Rank and map crime incidents per 100,000 residents ([9006a9c](https://github.com/fatblaine/suburblens/commit/9006a9c77a9c99c067989eb68461f2d9304f3c70))
+
+
+### Bug Fixes
+
+* **deploy:** use monorepo format for amplify cache headers ([d059d16](https://github.com/fatblaine/suburblens/commit/d059d160f8f7403448fb80a358cc2ccf16f3efb1))
+* **deploy:** use monorepo format for amplify cache headers ([095ec5d](https://github.com/fatblaine/suburblens/commit/095ec5d56028ad0e63f8fb526fc5c28e596b1238))
+* **deploy:** use monorepo format for amplify cache headers ([80c18be](https://github.com/fatblaine/suburblens/commit/80c18be7707225944604b53c40b4ed0c06a70838))
+* Fix the issues of frontend deployment ([fcaf9c3](https://github.com/fatblaine/suburblens/commit/fcaf9c3d5b1f9b75891bf4268054ce0c43f4d0ca))
+* **frontend:** restore suburb narrative prerendering ([46eeadc](https://github.com/fatblaine/suburblens/commit/46eeadcf01467519dcca8ee7dfc669f341c49591))
+* **frontend:** restore suburb narrative prerendering ([251d3e7](https://github.com/fatblaine/suburblens/commit/251d3e7c5f05c17d2f48cb7ee3489370b2390ddb))
+* **home:** improve mobile map comparison and ranking ([c900b91](https://github.com/fatblaine/suburblens/commit/c900b9130bcf40f080e8702b0fbd961844690cdc))
+* **home:** improve mobile map comparison and ranking ([1801b80](https://github.com/fatblaine/suburblens/commit/1801b80f28348f1af5dd8ee813eb2c500da17ba0))
+
+
+### Performance
+
+* **cache:** persist public queries and reuse homepage data ([d783dca](https://github.com/fatblaine/suburblens/commit/d783dca17a40efcc85a99afc58afb7d1e8783d82))
+* **cache:** persist public queries and reuse homepage data ([73338c2](https://github.com/fatblaine/suburblens/commit/73338c213bf32c0d799767a88afc13b56af4c0f3))
+* **cache:** promote public data cache optimizations to main ([5b68317](https://github.com/fatblaine/suburblens/commit/5b683174203dfe504e47eded6d37b48d913548e6))
+* **cache:** share homepage rankings and suburb profiles ([772e3a0](https://github.com/fatblaine/suburblens/commit/772e3a03476557759d1f1d3a46af02c0a621284d))
+* **cache:** share homepage rankings and suburb profiles ([d4732bf](https://github.com/fatblaine/suburblens/commit/d4732bff195f3ba86c65fbf2b6a5ac3e11797708))
+* **frontend:** speed up suburb browsing and search ([3985d50](https://github.com/fatblaine/suburblens/commit/3985d502e07ac4073ed1ea4d5c5b61fce3224e66))
+* **frontend:** speed up suburb browsing and search ([9684230](https://github.com/fatblaine/suburblens/commit/9684230505fd83ab35d745b463450e9c0ad42b41))
+* improve homepage loading, search, and shared caching ([f4b6638](https://github.com/fatblaine/suburblens/commit/f4b66384fb0e96ad9ba5034884a90c0d968a04dd))
+
+
+### Documentation
+
+* Update data files ([aa7e72d](https://github.com/fatblaine/suburblens/commit/aa7e72dd0431c33581d94ad634c7f186cdd8b10b))
+
+
+### Miscellaneous
+
+* **release:** prepare 3.0.0 ([77f2ea5](https://github.com/fatblaine/suburblens/commit/77f2ea5959f99c97f1dcfc58b01e9f94acf09a41))
+
 ## [2.3.0](https://github.com/fatblaine/suburblens/compare/suburblens-v2.2.1...suburblens-v2.3.0) (2026-11-19)
 
 
