@@ -5,8 +5,8 @@ import type {
   EducationResponse,
   CrimeResponse,
 } from '../types/api'
-import { CRIME_RATE_FORMAT } from './crimeRate'
 
+// Prerender transpiles and loads this file on its own, so keep imports type-only.
 // Data-driven editorial prose for a single suburb. Kept framework-free so the
 // same function can back both the React <SuburbNarrative> component and the
 // prerender script (adsense-plan §8.5.1 / §8.5.6 step 7) — one source of truth,
@@ -148,7 +148,8 @@ function outcomesPara(education?: EducationResponse | null, crime?: CrimeRespons
       const rank = benchmark
         ? ` (percentile ${round(benchmark.percentileRank * 100)} among ${benchmark.cohortCount.toLocaleString()} ${crime.gccsaName} suburbs with a rate)`
         : ''
-      sentences.push(`The suburb recorded ${CRIME_RATE_FORMAT.format(rate.incidentsPer100k)} incidents per 100,000 residents${rank}, with ${latest.total.toLocaleString()} incidents in the year ending June ${latest.yearEnding}.`)
+      const formattedRate = rate.incidentsPer100k.toLocaleString('en-AU', { maximumFractionDigits: 1 })
+      sentences.push(`The suburb recorded ${formattedRate} incidents per 100,000 residents${rank}, with ${latest.total.toLocaleString()} incidents in the year ending June ${latest.yearEnding}.`)
     } else {
       sentences.push(`Recorded criminal incidents totalled ${latest.total.toLocaleString()} in the latest year.`)
     }

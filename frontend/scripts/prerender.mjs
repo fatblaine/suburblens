@@ -293,8 +293,8 @@ const METHOD_BODY =
   `<h2 style="${H2}">Sources and limitations</h2>` +
   `<p>Tenure, language at home, country of birth and education come from the ABS Census Time Series Profile ` +
   `(tables T01, T10, T08, T29) for 2011, 2016 and 2021. Crime is recorded incidents from NSW BOCSAR (Greater ` +
-  `Sydney) and the Victoria Crime Statistics Agency (Greater Melbourne), ranked by volume within each city ` +
-  `rather than by a per-capita rate. Coverage ` +
+  `Sydney) and the Victoria Crime Statistics Agency (Greater Melbourne). SuburbLens reports incidents per ` +
+  `100,000 residents and ranks suburbs with a published rate within the same city and reporting year. Coverage ` +
   `is Greater Sydney and Greater Melbourne only. The Census is a five-yearly, self-reported snapshot and the ` +
   `ABS randomly adjusts very small counts to protect privacy, so tiny numbers are approximate.</p>`
 
