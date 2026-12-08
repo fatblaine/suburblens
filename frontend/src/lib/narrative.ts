@@ -56,13 +56,13 @@ const TREND_PHRASE: Record<string, string> = {
   strong_rental_shift: 'a pronounced shift toward renting',
 }
 
-// Paragraph 1 — the tenure trend and the custom Residency Shift Index.
+// Paragraph 1 — the tenure trend and the SuburbLens Index.
 function tenurePara(t: TenureResponse): string {
   const trend = TREND_PHRASE[t.trendLabel] ?? 'a mixed tenure trend'
   const idx = t.residencyShiftIndex
   const idxSentence =
     idx != null
-      ? ` Its Residency Shift Index — a SuburbLens custom heuristic weighing the most recent shift — scores ${signed(idx)}, marking ${trend}.`
+      ? ` Its SuburbLens Index scores ${signed(idx)}, indicating ${trend}. The SuburbLens Custom measure uses the change in housing tenure between the 2016 and 2021 Censuses.`
       : ` SuburbLens reads its recent trend as ${trend}.`
 
   const r2011 = t.tenure.rent.y2011

@@ -314,7 +314,7 @@ export default function ComparePage() {
         )}
 
         <div className="mt-8 bg-white/10 border border-amber-300/30 rounded-xl p-4 text-sm text-amber-200">
-          <strong>Note:</strong> The Residency Shift Index is a SuburbLens custom heuristic based on
+          <strong>Note:</strong> The SuburbLens Index is a SuburbLens custom heuristic based on
           2016&rarr;2021 tenure changes. It does not represent an official ABS metric.
         </div>
 

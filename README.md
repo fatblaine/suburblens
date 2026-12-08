@@ -38,7 +38,7 @@ city. SuburbLens does exactly that, and nothing else.
 | 🌏 **Country of Birth** | Where residents were born | T08A/B |
 | 🎓 **Education Level** | Highest qualification distribution | T29 |
 | 🚔 **Crime** | Recent recorded-offence context | State data |
-| 📈 **Residency Shift Index** | A single heuristic score for "owning-up vs. renting-up" trend — *labelled "SuburbLens Custom", not an official ABS metric* | derived |
+| 📈 **SuburbLens Index** | A SuburbLens Custom score summarising how the balance between owning and renting has changed | derived |
 | 📍 **Nearby Suburbs** | Closest suburbs by centroid distance (PostGIS) | — |
 | ⚖️ **Compare + PDF export** | Side-by-side comparison of multiple suburbs, exportable as a report | — |
 | 🗺️ **Map heatmap** | Interactive MapLibre choropleth | — |

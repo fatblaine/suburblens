@@ -25,10 +25,10 @@ describe('ShiftIndexCard', () => {
     expect(screen.getByText('Stable')).toBeInTheDocument()
   })
 
-  // Project constraint (CLAUDE.md): the Residency Shift Index must always be
-  // labelled "SuburbLens Custom" so it is never mistaken for an official figure.
-  it('always labels the index as SuburbLens Custom', () => {
+  it('shows the SuburbLens Index name, housing explanation, and custom label', () => {
     render(<ShiftIndexCard residencyShiftIndex={1} trendLabel="mild_ownership_shift" />)
-    expect(screen.getByText(/SuburbLens Custom/)).toBeInTheDocument()
+    expect(screen.getByText('SuburbLens Index')).toBeVisible()
+    expect(screen.getByText('How the balance between owning and renting has changed.')).toBeVisible()
+    expect(screen.getByText('SuburbLens Custom')).toBeVisible()
   })
 })

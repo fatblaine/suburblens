@@ -150,7 +150,7 @@ export default function PopularSuburbCard({ suburb, rank, tenureData, tenurePend
           </div>
           {trend && <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <span className={`rounded-full px-2.5 py-1 ${tag.className}`}>{tag.label}</span>
-            <span className="text-muted">SuburbLens Custom</span>
+            <span className="text-muted">SuburbLens Index · SuburbLens Custom</span>
           </div>}
           {failed.length > 0 && (
             <div className="flex flex-wrap gap-x-4 text-sm text-muted" role="status">
