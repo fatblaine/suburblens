@@ -743,11 +743,34 @@ app.MapGet("/api/suburbs/{salCode}/crime", async (IDbConnection db, string salCo
         CohortMax: bench.CohortMax,
         CohortCount: bench.CohortCount);
 
+    CrimeResidentRate? residentRate = null;
+    try
+    {
+        residentRate = await db.QuerySingleOrDefaultAsync<CrimeResidentRate>(@"
+            SELECT r.year_ending AS YearEnding,
+                   r.incidents_per_100k AS IncidentsPer100k,
+                   r.estimated_residents AS ResidentPopulation,
+                   to_char(r.population_date, 'YYYY-MM-DD') AS PopulationDate,
+                   CASE WHEN b.source_url IS NOT NULL THEN 'ABS SA1 estimates via QGSO' END AS PopulationSource,
+                   b.source_url AS PopulationSourceUrl,
+                   r.source_version AS PopulationSourceVersion,
+                   r.rate_status AS Status
+            FROM public.v_crime_resident_rate r
+            LEFT JOIN public.crime_population_batch b USING (population_date, source_version)
+            WHERE r.sal_code = @salCode AND r.year_ending = @yearEnding",
+            new { salCode, yearEnding = periods[^1].YearEnding });
+    }
+    catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.UndefinedTable)
+    {
+        // Older databases can still serve the original counts during rollout.
+    }
+
     return Results.Ok(new CrimeResponse(
         SalCode: first.SalCode, SalName: first.SalName,
         StateName: first.StateName, GccsaName: first.GccsaName,
         Periods: periods,
         Benchmark: benchmark,
+        ResidentRate: residentRate,
         DataNote: $"Recorded criminal incidents in {first.GccsaName} " +
                   (first.StateName == "New South Wales"
                       ? "(NSW BOCSAR, excluding transport regulatory offences), "
@@ -1322,9 +1345,14 @@ record CrimeBenchmark(
     int Total, double PercentileRank, double MedianTotal, int CohortMax, int CohortCount);
 record CrimeBenchmarkRow(
     int TotalIncidents, double PctRank, double MedianTotal, int CohortMax, int CohortCount);
+record CrimeResidentRate(
+    short YearEnding, decimal? IncidentsPer100k, decimal? ResidentPopulation,
+    string? PopulationDate, string? PopulationSource, string? PopulationSourceUrl,
+    string? PopulationSourceVersion, string Status
+);
 record CrimeResponse(
     string SalCode, string SalName, string StateName, string GccsaName,
-    CrimePeriod[] Periods, CrimeBenchmark? Benchmark, string DataNote
+    CrimePeriod[] Periods, CrimeBenchmark? Benchmark, CrimeResidentRate? ResidentRate, string DataNote
 );
 record CrimeRow(
     string SalCode, string SalName, string StateName, string GccsaName,

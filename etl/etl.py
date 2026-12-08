@@ -164,9 +164,8 @@ def to_shapely(shape):
 
 # ── Step: geo ─────────────────────────────────────────────────────────────────
 
-def load_geography() -> None:
+def read_sa2_geography() -> tuple[list, list[str], dict[str, dict]]:
     check_file(SA2_SHP)
-    check_file(SAL_SHP)
 
     # ── 1. Load SA2 shapefile ──────────────────────────────────────────────────
     print("Reading SA2 shapefile ...")
@@ -188,45 +187,13 @@ def load_geography() -> None:
         sa2_attrs[code] = rec
 
     print(f"  {len(sa2_geoms)} NSW+VIC SA2s loaded")
+    return sa2_geoms, sa2_codes, sa2_attrs
 
+
+def build_sal_geography(sa2_geoms, sa2_codes, sa2_attrs) -> tuple[list[tuple], list[tuple]]:
+    """Build the application SAL and bridge rows without opening a database connection."""
+    check_file(SAL_SHP)
     sa2_tree = STRtree(sa2_geoms)
-
-    # ── 2. Upsert geo_sa2 with real names ─────────────────────────────────────
-    sa2_rows = [
-        (
-            rec["SA2_CODE21"],
-            rec["SA2_NAME21"],
-            rec["GCC_CODE21"],
-            rec["GCC_NAME21"],
-            rec["STE_CODE21"],
-            rec["STE_NAME21"],
-            float(rec["AREASQKM21"]),
-        )
-        for rec in sa2_attrs.values()
-    ]
-
-    conn = get_connection()
-    try:
-        with conn:
-            with conn.cursor() as cur:
-                print(f"Upserting {len(sa2_rows)} geo_sa2 rows ...")
-                execute_values(cur, """
-                    INSERT INTO geo_sa2
-                        (sa2_code, sa2_name, gccsa_code, gccsa_name,
-                         state_code, state_name, area_sqkm)
-                    VALUES %s
-                    ON CONFLICT (sa2_code) DO UPDATE SET
-                        sa2_name   = EXCLUDED.sa2_name,
-                        gccsa_code = EXCLUDED.gccsa_code,
-                        gccsa_name = EXCLUDED.gccsa_name,
-                        state_code = EXCLUDED.state_code,
-                        state_name = EXCLUDED.state_name,
-                        area_sqkm  = EXCLUDED.area_sqkm
-                """, sa2_rows)
-    finally:
-        conn.close()
-
-    # ── 3. Load SAL shapefile + spatial join ───────────────────────────────────
     print("Reading SAL shapefile and computing SAL→SA2 overlap ...")
     geo_sal_rows: list[tuple] = []
     geo_bridge_rows: list[tuple] = []
@@ -295,6 +262,49 @@ def load_geography() -> None:
             geo_bridge_rows.append((sal_code, sa2_code, round(ratio, 4), is_primary))
 
     print(f"  {len(geo_sal_rows)} SALs in Sydney/Melbourne | {skipped} skipped")
+    return geo_sal_rows, geo_bridge_rows
+
+
+def load_geography() -> None:
+    check_file(SAL_SHP)
+    sa2_geoms, sa2_codes, sa2_attrs = read_sa2_geography()
+
+    # ── 2. Upsert geo_sa2 with real names ─────────────────────────────────────
+    sa2_rows = [
+        (
+            rec["SA2_CODE21"],
+            rec["SA2_NAME21"],
+            rec["GCC_CODE21"],
+            rec["GCC_NAME21"],
+            rec["STE_CODE21"],
+            rec["STE_NAME21"],
+            float(rec["AREASQKM21"]),
+        )
+        for rec in sa2_attrs.values()
+    ]
+
+    conn = get_connection()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                print(f"Upserting {len(sa2_rows)} geo_sa2 rows ...")
+                execute_values(cur, """
+                    INSERT INTO geo_sa2
+                        (sa2_code, sa2_name, gccsa_code, gccsa_name,
+                         state_code, state_name, area_sqkm)
+                    VALUES %s
+                    ON CONFLICT (sa2_code) DO UPDATE SET
+                        sa2_name   = EXCLUDED.sa2_name,
+                        gccsa_code = EXCLUDED.gccsa_code,
+                        gccsa_name = EXCLUDED.gccsa_name,
+                        state_code = EXCLUDED.state_code,
+                        state_name = EXCLUDED.state_name,
+                        area_sqkm  = EXCLUDED.area_sqkm
+                """, sa2_rows)
+    finally:
+        conn.close()
+
+    geo_sal_rows, geo_bridge_rows = build_sal_geography(sa2_geoms, sa2_codes, sa2_attrs)
 
     # ── 4. Upsert geo_sal and geo_sal_to_sa2 ──────────────────────────────────
     conn = get_connection()
