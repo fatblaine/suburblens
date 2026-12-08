@@ -5,6 +5,7 @@ import type {
   EducationResponse,
   CrimeResponse,
 } from '../types/api'
+import { CRIME_RATE_FORMAT } from './crimeRate'
 
 // Data-driven editorial prose for a single suburb. Kept framework-free so the
 // same function can back both the React <SuburbNarrative> component and the
@@ -140,13 +141,14 @@ function outcomesPara(education?: EducationResponse | null, crime?: CrimeRespons
   // If a suburb has no crime data (a tiny locality with no recorded incidents),
   // say nothing rather than invent it.
   const latest = crime?.periods?.length ? crime.periods[crime.periods.length - 1] : null
-  if (latest) {
-    const cb = crime?.benchmark
-    if (cb && cb.percentileRank != null) {
-      const ahead = round(cb.percentileRank * 100)
-      sentences.push(
-        `Recorded criminal incidents totalled ${latest.total.toLocaleString()} in the latest year — higher than ${ahead}% of ${crime!.gccsaName} suburbs, though this ranks by volume rather than a per-person rate.`,
-      )
+  if (crime && latest) {
+    const rate = crime.residentRate
+    if (rate?.yearEnding === latest.yearEnding && rate.status === 'available' && rate.incidentsPer100k != null) {
+      const benchmark = crime.residentRateBenchmark
+      const rank = benchmark
+        ? ` (percentile ${round(benchmark.percentileRank * 100)} among ${benchmark.cohortCount.toLocaleString()} ${crime.gccsaName} suburbs with a rate)`
+        : ''
+      sentences.push(`The suburb recorded ${CRIME_RATE_FORMAT.format(rate.incidentsPer100k)} incidents per 100,000 residents${rank}, with ${latest.total.toLocaleString()} incidents in the year ending June ${latest.yearEnding}.`)
     } else {
       sentences.push(`Recorded criminal incidents totalled ${latest.total.toLocaleString()} in the latest year.`)
     }
@@ -166,7 +168,9 @@ export function buildNarrative(input: NarrativeInput): Narrative {
 
   const source =
     `Source: ABS Census 2021 (TSP), SA2 “${tenure.sa2Name}”.` +
-    (crime?.periods?.length ? ' Crime: Victoria Crime Statistics Agency.' : '')
+    (crime?.periods?.length
+      ? ` Crime: ${crime.stateName === 'New South Wales' ? 'NSW Bureau of Crime Statistics and Research' : 'Victoria Crime Statistics Agency'}.`
+      : '')
 
   return { paragraphs, source }
 }

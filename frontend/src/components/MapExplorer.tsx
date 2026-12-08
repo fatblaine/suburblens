@@ -6,6 +6,8 @@ import * as maplibregl from 'maplibre-gl'
 // longer exists once Vite bundles it. Emit the worker as an asset and point at it.
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useSuburbSearch, heatmapOptions } from '../api/suburbs'
+import type { CrimeRateBands } from '../api/suburbs'
+import { CRIME_RATE_FORMAT } from '../lib/crimeRate'
 import { useQueryClient } from '@tanstack/react-query'
 import type { SuburbSearchResult } from '../types/api'
 import { MAP_STYLE_URL, NO_DATA, RSI_COLOR_EXPR } from '../lib/mapStyle'
@@ -56,10 +58,7 @@ const METRICS: { id: Metric; label: string; shortLabel?: string }[] = [
   { id: 'crime', label: 'Crime' },
 ]
 
-// Amenities & crime are coloured by their within-city percentile (`pct_rank`, a
-// uniform 0–1). Because the value *is* a percentile, splitting [0,1] into equal
-// 0.2 steps gives true quintiles (each band ≈ 20% of suburbs) with no server-side
-// quantile maths. `step`: output0 is for input < first stop, then one per stop.
+// Amenities use their within-city percentile directly for colouring.
 const AMENITY_COLOR_EXPR: maplibregl.ExpressionSpecification = [
   'case',
   ['==', ['get', 'amenityPctRank'], null], NO_DATA,
@@ -72,18 +71,15 @@ const AMENITY_COLOR_EXPR: maplibregl.ExpressionSpecification = [
   ],
 ]
 
-// Crime runs the opposite way: a high percentile means MORE incidents, so the
-// scale goes green (fewest) -> red (most).
+const CRIME_RATE_COLORS = ['#f7dfa3', '#f2c14e', '#f28c52', '#f2685c', '#ad2a54'] as const
 const CRIME_COLOR_EXPR: maplibregl.ExpressionSpecification = [
-  'case',
-  ['==', ['get', 'crimePctRank'], null], NO_DATA,
-  ['step', ['get', 'crimePctRank'],
-    '#16a34a',        // bottom 20% — fewest incidents
-    0.2, '#86efac',
-    0.4, '#facc15',
-    0.6, '#f97316',
-    0.8, '#ef4444',   // top 20% — most incidents
-  ],
+  'match', ['get', 'crimeRateBand'],
+  0, CRIME_RATE_COLORS[0],
+  1, CRIME_RATE_COLORS[1],
+  2, CRIME_RATE_COLORS[2],
+  3, CRIME_RATE_COLORS[3],
+  4, CRIME_RATE_COLORS[4],
+  NO_DATA,
 ]
 
 const COLOR_EXPR: Record<Metric, maplibregl.ExpressionSpecification> = {
@@ -105,8 +101,10 @@ interface PanelSuburb {
   amenityPerSqkm: number | null
   amenityPctRank: number | null
   crimeTotalIncidents: number | null
-  crimePctRank: number | null
   crimeYearEnding: number | null
+  crimeIncidentsPer100k: number | null
+  crimeRatePctRank: number | null
+  crimeRateYearEnding: number | null
 }
 
 // MapLibre serialises GeoJSON feature properties; coerce defensively so we never
@@ -125,8 +123,10 @@ function toPanelSuburb(props: Record<string, unknown>): PanelSuburb {
     amenityPerSqkm: num(props.amenityPerSqkm),
     amenityPctRank: num(props.amenityPctRank),
     crimeTotalIncidents: num(props.crimeTotalIncidents),
-    crimePctRank: num(props.crimePctRank),
     crimeYearEnding: num(props.crimeYearEnding),
+    crimeIncidentsPer100k: num(props.crimeIncidentsPer100k),
+    crimeRatePctRank: num(props.crimeRatePctRank),
+    crimeRateYearEnding: num(props.crimeRateYearEnding),
   }
 }
 
@@ -162,6 +162,7 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
   const mobile = useMediaQuery(BELOW_MD)
   const [initialView] = useState(() => mapView.read(surface))
   const [city, setCity] = useState<City>(initialView?.city ?? 'sydney')
+  const [crimeRateBands, setCrimeRateBands] = useState<CrimeRateBands>()
   const [metric, setMetric] = useState<Metric>(initialView?.metric ?? 'rsi')
   const [selection, setSelection] = useState<Selection | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
@@ -249,6 +250,7 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
       })
       features.current = geojson
       loadedCity.current = targetCity
+      setCrimeRateBands(geojson.crimeRateBands?.[targetCity === 'sydney' ? '1GSYD' : '2GMEL'])
       return true
     } catch (err) {
       if (isCurrent()) {
@@ -362,6 +364,7 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
     loadedCity.current = null
     features.current = null
     setCity(target)
+    setCrimeRateBands(undefined)
     clearSelection()
     const m = map.current
     if (!m) return
@@ -486,7 +489,7 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
                   )}
                 </div>
               )}
-              <div className="mt-auto"><Legend metric={metric} /></div>
+              <div className="mt-auto"><Legend metric={metric} crimeRateBands={crimeRateBands} loading={loading} /></div>
             </div>
           </div>
         )}
@@ -501,7 +504,7 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-sm font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
             Map legend <span aria-hidden="true" className="transition-transform group-open:rotate-180 motion-reduce:transition-none">⌄</span>
           </summary>
-          <div className="pb-3"><Legend metric={metric} /></div>
+          <div className="pb-3"><Legend metric={metric} crimeRateBands={crimeRateBands} loading={loading} /></div>
         </details>
       </div>
       <span className="sr-only" role="status">
@@ -659,6 +662,7 @@ function mapIndicators(suburb: PanelSuburb) {
   const score = suburb.residencyShiftIndex
   const density = suburb.amenityPerSqkm
   const count = suburb.crimeTotalIncidents
+  const rate = suburb.crimeIncidentsPer100k
   return [
     {
       id: 'rsi', label: 'Housing shift',
@@ -671,8 +675,10 @@ function mapIndicators(suburb: PanelSuburb) {
       unit: 'POIs per km²', icon: 'M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0ZM12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
     },
     {
-      id: 'crime', label: 'Recorded crime', value: count == null ? null : count.toLocaleString(), rank: suburb.crimePctRank,
-      unit: suburb.crimeYearEnding ? `Incidents · YE ${suburb.crimeYearEnding}` : 'Incidents',
+      id: 'crime', label: 'Recorded crime',
+      value: rate == null ? null : CRIME_RATE_FORMAT.format(rate), rank: suburb.crimeRatePctRank,
+      unit: suburb.crimeRateYearEnding ? `Per 100,000 residents · YE ${suburb.crimeRateYearEnding}` : 'Per 100,000 residents',
+      detail: count == null ? undefined : `${count.toLocaleString()} incidents${suburb.crimeYearEnding ? ` · YE ${suburb.crimeYearEnding}` : ''}`,
       icon: 'M12 22s7-3 7-9V6l-7-3-7 3v7c0 6 7 9 7 9ZM12 8v4m0 4h.01',
     },
   ]
@@ -683,7 +689,8 @@ function PercentileMarker({ rank, label, crime }: { rank: number; label: string;
   const description = `${label}, percentile ${percentile}`
   return (
     <span role="img" aria-label={description} title={description} className="mt-1 flex items-center justify-end gap-1.5 font-mono text-xs leading-none text-muted tabular-nums">
-      <span aria-hidden="true" className={`relative mx-0.5 h-1 w-8 rounded-full bg-linear-to-r md:w-10 ${crime ? 'from-owned via-mortgage to-rented' : 'from-owned/25 to-owned'}`}>
+      <span aria-hidden="true" className="relative mx-0.5 h-1 w-8 rounded-full bg-linear-to-r from-owned/25 to-owned md:w-10"
+        style={crime ? { background: `linear-gradient(to right, ${CRIME_RATE_COLORS.join(', ')})` } : undefined}>
         <span className="absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-fg bg-surface-2"
           style={{ left: `${rank * 100}%` }} />
       </span>
@@ -779,6 +786,7 @@ function SuburbMetrics({ suburb, metric, cityName }: Pick<SuburbSummaryProps, 's
             <span className="min-w-0">
               <span className="block text-sm font-semibold leading-tight text-fg">{indicator.label}</span>
               <span className="block text-xs leading-tight text-muted">{indicator.unit}</span>
+              {indicator.detail && <span className="block text-xs leading-tight text-muted">{indicator.detail}</span>}
             </span>
           </dt>
           <dd className="text-right">
@@ -795,11 +803,8 @@ function SuburbMetrics({ suburb, metric, cityName }: Pick<SuburbSummaryProps, 's
   )
 }
 
-// Legend content per metric. Swatch colours use inline hex so they match the map
-// fill expressions exactly (rather than approximating with Tailwind classes). The
-// amenity/crime quintiles are labelled by percentile band; `note` carries the
-// same caveat the map shades under.
-const LEGEND: Record<Metric, { items: { color: string; label: string }[]; note?: string }> = {
+// Legend swatches match the corresponding map fills.
+const LEGEND: Record<Exclude<Metric, 'crime'>, { items: { color: string; label: string }[]; note?: string }> = {
   rsi: {
     items: [
       { color: '#16a34a', label: 'Strong ownership' },
@@ -821,21 +826,27 @@ const LEGEND: Record<Metric, { items: { color: string; label: string }[]; note?:
     ],
     note: 'OSM POIs per km², ranked within city',
   },
-  crime: {
-    items: [
-      { color: '#16a34a', label: 'Fewest' },
-      { color: '#86efac', label: '20–40%' },
-      { color: '#facc15', label: '40–60%' },
-      { color: '#f97316', label: '60–80%' },
-      { color: '#ef4444', label: 'Most' },
-      { color: NO_DATA, label: 'No data' },
-    ],
-    note: 'By total count, not per person · larger suburbs sit higher',
-  },
 }
 
-function Legend({ metric }: { metric: Metric }) {
-  const { items, note } = LEGEND[metric]
+function crimeLegend(bands: CrimeRateBands | undefined, loading: boolean) {
+  const noRate = { color: NO_DATA, label: 'Rate unavailable' }
+  if (!bands || bands.cutoffs.length !== 4) {
+    return { items: loading ? [] : [noRate], note: loading ? 'Loading crime rates…' : 'Recorded incidents per 100,000 residents' }
+  }
+  const { cutoffs, yearEnding } = bands
+  const items = CRIME_RATE_COLORS.flatMap((color, index) => {
+    const lower = cutoffs[index - 1]
+    const upper = cutoffs[index]
+    if (lower === upper) return []
+    if (lower == null) return [{ color, label: `≤ ${CRIME_RATE_FORMAT.format(upper)}` }]
+    const label = `> ${CRIME_RATE_FORMAT.format(lower)}`
+    return [{ color, label: upper == null ? label : `${label} to ${CRIME_RATE_FORMAT.format(upper)}` }]
+  })
+  return { items: [...items, noRate], note: `Recorded incidents per 100,000 residents · YE June ${yearEnding} · bands for this city` }
+}
+
+function Legend({ metric, crimeRateBands, loading }: { metric: Metric; crimeRateBands?: CrimeRateBands; loading: boolean }) {
+  const { items, note } = metric === 'crime' ? crimeLegend(crimeRateBands, loading) : LEGEND[metric]
 
   return (
     <div className="max-w-full rounded-lg border border-white/10 bg-ink px-3 py-2">
