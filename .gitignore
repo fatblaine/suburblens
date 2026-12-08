@@ -5,6 +5,8 @@ data/sql/
 data/crime
 data/population/*/raw/
 data/population/*/derived/allocation_review.csv
+data/population/*/derived/sal_population.csv
+data/population/*/derived/validation.json
 data/population/*/review/CG_SSC_2016_SAL_2021.csv
 data/population/*/review/exceptions.csv
 

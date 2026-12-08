@@ -1,2 +1,0 @@
-# The batch importer verifies the exact CSV bytes against validation.json.
-data/population/*/derived/sal_population.csv -text whitespace=cr-at-eol
