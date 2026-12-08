@@ -47,7 +47,7 @@ def search_suburb(name: str) -> list[dict] | dict:
 @tool
 def get_tenure(sal_code: str) -> dict:
     """Get tenure trends (owned/mortgage/rented) for a suburb across 2011/2016/2021.
-    Also returns Residency Shift Index (SuburbLens Custom metric)."""
+    Also returns the SuburbLens Index (SuburbLens Custom metric for housing tenure change)."""
     return _get(f"/api/suburbs/{sal_code}/tenure")
 
 

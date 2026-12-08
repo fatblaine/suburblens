@@ -53,7 +53,7 @@ function bboxOf(geom: MapGeometry | null | undefined): [[number, number], [numbe
 
 // The map can shade by one of several metrics (switched client-side, no refetch).
 const METRICS: { id: Metric; label: string; shortLabel?: string }[] = [
-  { id: 'rsi', label: 'Housing shift', shortLabel: 'Housing' },
+  { id: 'rsi', label: 'SuburbLens Index', shortLabel: 'Index' },
   { id: 'amenities', label: 'Amenities' },
   { id: 'crime', label: 'Crime' },
 ]
@@ -448,7 +448,14 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
           {METRICS.map(option => (
             <button type="button" key={option.id} aria-label={option.label} aria-pressed={metric === option.id}
               className={`${MAP_ACTION} whitespace-nowrap ${metric === option.id ? 'bg-lemon/15 text-lemon' : 'text-muted hover:bg-surface-2 hover:text-fg'}`}
-              onClick={() => changeMetric(option.id)}>{option.shortLabel ?? option.label}</button>
+              onClick={() => changeMetric(option.id)}>
+              {option.shortLabel ? (
+                <>
+                  <span className="sm:hidden">{option.shortLabel}</span>
+                  <span className="hidden sm:inline">{option.label}</span>
+                </>
+              ) : option.label}
+            </button>
           ))}
         </div>
       </div>
@@ -665,7 +672,7 @@ function mapIndicators(suburb: PanelSuburb) {
   const rate = suburb.crimeIncidentsPer100k
   return [
     {
-      id: 'rsi', label: 'Housing shift',
+      id: 'rsi', label: 'SuburbLens Index',
       value: score == null ? null : `${score > 0 ? '+' : ''}${score.toFixed(1)}`,
       rank: null,
       unit: 'SuburbLens Custom', icon: 'M3 10l9-7 9 7M5 9v12h14V9M9 21v-7h6v7',
@@ -814,6 +821,7 @@ const LEGEND: Record<Exclude<Metric, 'crime'>, { items: { color: string; label: 
       { color: '#ef4444', label: 'Strong rental' },
       { color: NO_DATA, label: 'No data' },
     ],
+    note: 'SuburbLens Index · SuburbLens Custom',
   },
   amenities: {
     items: [

@@ -93,7 +93,7 @@ export default function AboutPage() {
             </p>
             <p>
               To summarise that direction in a single figure, SuburbLens computes a{' '}
-              <strong className="text-fg">Residency Shift Index</strong>. This is a{' '}
+              <strong className="text-fg">SuburbLens Index</strong>. This is a{' '}
               <strong className="text-fg">SuburbLens Custom</strong> heuristic — a weighted sum of tenure change,
               not an official ABS statistic — meant as a quick signal of whether an area is stabilising toward
               ownership or shifting toward renting.
@@ -103,7 +103,7 @@ export default function AboutPage() {
           <Section id="explore" title="What you can explore">
             <p>Every Sydney and Melbourne suburb has a page that brings several Census dimensions together:</p>
             <div className="divide-y divide-white/[0.07] border-y border-white/[0.07] my-4">
-              <Row label="Tenure trends">Owned / mortgaged / rented across 2011, 2016 and 2021, with the Residency Shift Index.</Row>
+              <Row label="Tenure trends">Owned / mortgaged / rented across 2011, 2016 and 2021, with the SuburbLens Index.</Row>
               <Row label="Languages at home">The main languages spoken in the community and how they have shifted.</Row>
               <Row label="Country of birth">Where residents were born, and the share born overseas.</Row>
               <Row label="Education">The distribution of qualification levels, including university-qualified share.</Row>
@@ -141,7 +141,7 @@ export default function AboutPage() {
               </Row>
             </div>
             <p>
-              The Residency Shift Index is the only figure SuburbLens invents. Everything else is a direct
+              The SuburbLens Index is the only figure SuburbLens invents. Everything else is a direct
               reading of official data. See the{' '}
               <Link to="/privacy" className="text-lemon underline underline-offset-4 hover:text-lemon/80">
                 privacy policy

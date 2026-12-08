@@ -516,7 +516,7 @@ export default function SuburbCard({ salCode, onAdd, onRemove, defaultNearbyExpa
 
       {showNote && (
         <div className="bg-white/[0.06] border border-amber-300/30 rounded-xl p-3.5 text-xs leading-5 text-amber-200">
-          <strong className="font-semibold">Note:</strong> The Residency Shift Index is a SuburbLens custom heuristic based on
+          <strong className="font-semibold">Note:</strong> The SuburbLens Index is a SuburbLens custom heuristic based on
           2016&rarr;2021 tenure changes. It does not represent an official ABS metric.
         </div>
       )}

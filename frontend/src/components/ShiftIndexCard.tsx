@@ -79,11 +79,15 @@ export default function ShiftIndexCard({ residencyShiftIndex, trendLabel }: Prop
       style={{ background: c.gradient, border: `1px solid ${c.border}` }}
     >
       <div
-        className="font-mono text-[11px] tracking-[0.16em] uppercase"
-        style={{ color: c.accent, opacity: 0.8 }}
+        className="flex flex-wrap items-baseline gap-x-2 gap-y-1"
+        style={{ color: c.accent }}
       >
-        Residency Shift Index<span className="opacity-60"> · SuburbLens Custom</span>
+        <span className="font-display text-base font-semibold">SuburbLens Index</span>
+        <span className="font-mono text-xs" style={{ color: c.body }}>SuburbLens Custom</span>
       </div>
+      <p className="mt-1 text-sm leading-snug" style={{ color: c.body }}>
+        How the balance between owning and renting has changed.
+      </p>
 
       <div className="mt-3 flex items-end gap-x-4 gap-y-1 flex-wrap">
         <span

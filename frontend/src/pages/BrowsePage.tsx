@@ -59,7 +59,7 @@ export default function BrowsePage() {
           <h1 className="mt-2 font-display text-4xl font-bold tracking-tight text-fg">All suburbs</h1>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
             Every suburb SuburbLens covers, across Greater Sydney and Greater Melbourne. Pick one to see its
-            tenure trend, community profile, education levels, and Residency Shift Index.
+            tenure trend, community profile, education levels, and SuburbLens Index.
           </p>
         </header>
 
