@@ -1,5 +1,4 @@
 from tools import tools
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.prebuilt import ToolNode
 from langgraph.graph.message import add_messages
 from langgraph.graph import StateGraph, END
@@ -202,8 +201,3 @@ def build_graph(checkpointer):
     builder.add_edge("summarize", END)   # summarizing ends the turn
 
     return builder.compile(checkpointer=checkpointer)
-
-
-# Module-level default graph (in-memory) — keeps test_graph.py and any direct
-# `from graph import graph` import working without a Supabase connection.
-graph = build_graph(MemorySaver())
