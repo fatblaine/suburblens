@@ -5,11 +5,11 @@ import * as maplibregl from 'maplibre-gl'
 // maplibre-gl v6 resolves its worker relative to its own module URL, which no
 // longer exists once Vite bundles it. Emit the worker as an asset and point at it.
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
-import { useSuburbSearch, heatmapOptions } from '../api/suburbs'
+import { useSuburbCrime, useSuburbSearch, heatmapOptions } from '../api/suburbs'
 import type { CrimeRateBands } from '../api/suburbs'
-import { CRIME_RATE_FORMAT } from '../lib/crimeRate'
+import { CRIME_RATE_FORMAT, mapCrimeSummary, type MapCrimeData } from '../lib/crimeRate'
 import { useQueryClient } from '@tanstack/react-query'
-import type { SuburbSearchResult } from '../types/api'
+import type { CrimeResidentRate, SuburbSearchResult } from '../types/api'
 import { MAP_STYLE_URL, NO_DATA, RSI_COLOR_EXPR } from '../lib/mapStyle'
 import { TYPOGRAPHY } from '../lib/theme'
 import { shortSuburbName } from '../lib/trend'
@@ -93,18 +93,13 @@ const CITY_CENTERS: Record<City, { center: [number, number]; zoom: number }> = {
   melbourne: { center: [144.96, -37.81], zoom: 10 },
 }
 
-interface PanelSuburb {
+interface PanelSuburb extends MapCrimeData {
   salCode: string
   salName: string
   stateName: string
   residencyShiftIndex: number | null
   amenityPerSqkm: number | null
   amenityPctRank: number | null
-  crimeTotalIncidents: number | null
-  crimeYearEnding: number | null
-  crimeIncidentsPer100k: number | null
-  crimeRatePctRank: number | null
-  crimeRateYearEnding: number | null
 }
 
 // MapLibre serialises GeoJSON feature properties; coerce defensively so we never
@@ -665,11 +660,9 @@ function MapSearch({ onSelect }: { onSelect: (s: SuburbSearchResult) => void }) 
   )
 }
 
-function mapIndicators(suburb: PanelSuburb) {
+function mapIndicators(suburb: PanelSuburb, residentRate?: CrimeResidentRate | null) {
   const score = suburb.residencyShiftIndex
   const density = suburb.amenityPerSqkm
-  const count = suburb.crimeTotalIncidents
-  const rate = suburb.crimeIncidentsPer100k
   return [
     {
       id: 'rsi', label: 'SuburbLens Index',
@@ -683,9 +676,7 @@ function mapIndicators(suburb: PanelSuburb) {
     },
     {
       id: 'crime', label: 'Recorded crime',
-      value: rate == null ? null : CRIME_RATE_FORMAT.format(rate), rank: suburb.crimeRatePctRank,
-      unit: suburb.crimeRateYearEnding ? `Per 100,000 residents · YE ${suburb.crimeRateYearEnding}` : 'Per 100,000 residents',
-      detail: count == null ? undefined : `${count.toLocaleString()} incidents${suburb.crimeYearEnding ? ` · YE ${suburb.crimeYearEnding}` : ''}`,
+      ...mapCrimeSummary(suburb, residentRate),
       icon: 'M12 22s7-3 7-9V6l-7-3-7 3v7c0 6 7 9 7 9ZM12 8v4m0 4h.01',
     },
   ]
@@ -781,9 +772,11 @@ function MobileSuburbSummary({ ref, suburb, metric, cityName, inComparison, onCo
 }
 
 function SuburbMetrics({ suburb, metric, cityName }: Pick<SuburbSummaryProps, 'suburb' | 'metric' | 'cityName'>) {
+  const needsReason = suburb.crimeIncidentsPer100k == null && suburb.crimeTotalIncidents != null && suburb.crimeYearEnding != null
+  const { data } = useSuburbCrime(needsReason ? suburb.salCode : undefined)
   return (
     <dl className="divide-y divide-white/10 rounded-lg border border-white/10 bg-surface-2">
-      {mapIndicators(suburb).map(indicator => (
+      {mapIndicators(suburb, data?.residentRate).map(indicator => (
         <div key={indicator.id} className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 py-1.5 md:min-h-16 md:px-3">
           <dt className="flex min-w-0 items-center gap-2">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
@@ -793,7 +786,7 @@ function SuburbMetrics({ suburb, metric, cityName }: Pick<SuburbSummaryProps, 's
             <span className="min-w-0">
               <span className="block text-sm font-semibold leading-tight text-fg">{indicator.label}</span>
               <span className="block text-xs leading-tight text-muted">{indicator.unit}</span>
-              {indicator.detail && <span className="block text-xs leading-tight text-muted">{indicator.detail}</span>}
+              {'detail' in indicator && indicator.detail && <span className="block text-xs leading-tight text-muted">{indicator.detail}</span>}
             </span>
           </dt>
           <dd className="text-right">
