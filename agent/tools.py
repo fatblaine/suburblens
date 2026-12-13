@@ -12,14 +12,14 @@ load_dotenv()
 BASE = os.environ.get("SUBURBLENS_API_BASE", "http://localhost:5000")
 
 # One shared client = connection pooling + a sane default timeout
-_client = httpx.Client(base_url=BASE, timeout=10.0)
+_client = httpx.AsyncClient(base_url=BASE, timeout=10.0)
 
 
-def _get(path: str, **params) -> dict | list:
+async def _get(path: str, **params) -> dict | list:
     """GET a SuburbLens endpoint, returning data or a structured error.
     Never raises — the agent reads the error and decides what to do next."""
     try:
-        r = _client.get(path, params=params or None)
+        r = await _client.get(path, params=params or None)
         r.raise_for_status()
         return r.json()
     except httpx.HTTPStatusError as e:
@@ -38,46 +38,46 @@ def _get(path: str, **params) -> dict | list:
 
 
 @tool
-def search_suburb(name: str) -> list[dict] | dict:
+async def search_suburb(name: str) -> list[dict] | dict:
     """Search for Australian suburbs by name. Returns salCode, salName, stateName.
     Always call this first to get the salCode before fetching any suburb data."""
-    return _get("/api/suburbs/search", q=name)
+    return await _get("/api/suburbs/search", q=name)
 
 
 @tool
-def get_tenure(sal_code: str) -> dict:
+async def get_tenure(sal_code: str) -> dict:
     """Get tenure trends (owned/mortgage/rented) for a suburb across 2011/2016/2021.
     Also returns the SuburbLens Index (SuburbLens Custom metric for housing tenure change)."""
-    return _get(f"/api/suburbs/{sal_code}/tenure")
+    return await _get(f"/api/suburbs/{sal_code}/tenure")
 
 
 @tool
-def get_education(sal_code: str) -> dict:
+async def get_education(sal_code: str) -> dict:
     """Get education qualification distribution for a suburb across 2011/2016/2021.
     Includes university-qualified rate and other qualification levels."""
-    return _get(f"/api/suburbs/{sal_code}/education")
+    return await _get(f"/api/suburbs/{sal_code}/education")
 
 
 @tool
-def get_language(sal_code: str) -> dict:
+async def get_language(sal_code: str) -> dict:
     """Get languages spoken at home distribution for a suburb across census years."""
-    return _get(f"/api/suburbs/{sal_code}/language")
+    return await _get(f"/api/suburbs/{sal_code}/language")
 
 
 @tool
-def get_birthcountry(sal_code: str) -> dict:
+async def get_birthcountry(sal_code: str) -> dict:
     """Get country of birth distribution for a suburb across census years."""
-    return _get(f"/api/suburbs/{sal_code}/birthcountry")
+    return await _get(f"/api/suburbs/{sal_code}/birthcountry")
 
 
 @tool
-def get_nearby(sal_code: str, limit: int = 5) -> dict:
+async def get_nearby(sal_code: str, limit: int = 5) -> dict:
     """Get suburbs within 20km of the given suburb."""
-    return _get(f"/api/suburbs/{sal_code}/nearby", limit=limit)
+    return await _get(f"/api/suburbs/{sal_code}/nearby", limit=limit)
 
 
 @tool
-def get_distances(sal_code: str) -> dict:
+async def get_distances(sal_code: str) -> dict:
     """Get STRAIGHT-LINE (great-circle) distances from a suburb to key points of
     interest — the city CBD and major universities. Available for both Sydney and
     Melbourne suburbs. Returns `distances`: a list of {name, shortName, category
@@ -85,11 +85,11 @@ def get_distances(sal_code: str) -> dict:
     "as the crow flies" distance in metres, NOT travel time or road distance — say
     it in km and make clear it is not a commute duration. A 404 not_found error
     means the suburb is out of scope."""
-    return _get(f"/api/suburbs/{sal_code}/distances")
+    return await _get(f"/api/suburbs/{sal_code}/distances")
 
 
 @tool
-def get_housing_mix(sal_code: str) -> dict:
+async def get_housing_mix(sal_code: str) -> dict:
     """Get the 2021 Census dwelling-structure (housing mix) snapshot for a suburb,
     i.e. the unit-to-house makeup. Under `housing`: separateHouses,
     semiDetachedTownhouses, apartments, otherDwellings,
@@ -100,11 +100,11 @@ def get_housing_mix(sal_code: str) -> dict:
     Melbourne benchmark): well above the median = apartment/townhouse-heavy, well
     below = dominated by separate houses. A 404 not_found error means the suburb is
     out of scope."""
-    return _get(f"/api/suburbs/{sal_code}/housing-mix")
+    return await _get(f"/api/suburbs/{sal_code}/housing-mix")
 
 
 @tool
-def get_crime(sal_code: str) -> dict:
+async def get_crime(sal_code: str) -> dict:
     """Get recorded criminal incidents for a Greater Sydney or Greater Melbourne suburb.
     Returns yearly counts (year ending June, ~2022-2026) per offence category
     (assault, break_enter, theft, robbery, property_damage, other) plus a total.
@@ -116,22 +116,22 @@ def get_crime(sal_code: str) -> dict:
     per-person safety measure. Sydney and Melbourne totals are not directly
     comparable (different state agencies and offence rules). Returns a 404
     not_found error when a suburb has no recorded crime data."""
-    return _get(f"/api/suburbs/{sal_code}/crime")
+    return await _get(f"/api/suburbs/{sal_code}/crime")
 
 
 @tool
-def get_density(sal_code: str) -> dict:
+async def get_density(sal_code: str) -> dict:
     """Get population density for a suburb, computed directly on the SAL boundary
     (not a primary-SA2 proxy). Returns persons per km² plus a within-city
     percentile benchmark (percentileRank 0-1 = share of Sydney/Melbourne suburbs
     this one is denser than) so you can say whether it is crowded or spacious
     relative to the rest of the city. A 404 not_found error means the suburb is
     out of scope."""
-    return _get(f"/api/suburbs/{sal_code}/density")
+    return await _get(f"/api/suburbs/{sal_code}/density")
 
 
 @tool
-def get_amenities(sal_code: str) -> dict:
+async def get_amenities(sal_code: str) -> dict:
     """Get local amenity counts for a suburb: how many places to eat and drink
     (food), bars/pubs/nightclubs (nightlife) and supermarkets/convenience stores
     (grocery) sit inside the suburb boundary. Use this for "is there anything to
@@ -144,11 +144,11 @@ def get_amenities(sal_code: str) -> dict:
     raw totals when comparing suburbs. A total of 0 usually means parkland, water
     or industrial land rather than a mapping gap. A 404 not_found error means the
     suburb is out of scope."""
-    return _get(f"/api/suburbs/{sal_code}/amenities")
+    return await _get(f"/api/suburbs/{sal_code}/amenities")
 
 
 @tool
-def rank_suburbs(
+async def rank_suburbs(
     city: str | None = None,               # "sydney" | "melbourne"
     # mandarin|cantonese|chinese|vietnamese|hindi|punjabi|arabic|korean|tamil|nepali|italian|greek|spanish
     language: str | None = None,
@@ -183,7 +183,7 @@ def rank_suburbs(
         "sortBy": sort_by,
         "limit": limit,
     }.items() if v is not None}
-    return _get("/api/suburbs/rank", **params)
+    return await _get("/api/suburbs/rank", **params)
 
 
 tools = [search_suburb, get_tenure, get_education,
