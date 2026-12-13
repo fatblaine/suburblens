@@ -3,31 +3,12 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { FeatureCollection, Polygon, MultiPolygon } from 'geojson'
 import type { SuburbSearchResult, TenureResponse, NearbySuburbsResponse, PoiDistancesResponse, LanguageResponse, BirthCountryResponse, EducationResponse, HousingMixResponse, CrimeResponse, DensityResponse, AmenityResponse } from '../types/api'
 import { supabase } from '../lib/supabase'
-import { API_BASE, CACHE_POLICY, DAY, HttpError, publicApiUrl, publicKey, retryPublicQuery } from '../lib/queryPolicy'
-
-let activeApiRequests = 0
+import { CACHE_POLICY, DAY, HttpError, publicApiUrl, publicKey, retryPublicQuery } from '../lib/queryPolicy'
 
 async function fetchJson<T>(path: string, errorMsg = 'Request failed', signal?: AbortSignal): Promise<T> {
-    activeApiRequests++
-    try {
-        const res = await fetch(publicApiUrl(path), { signal })
-        if (!res.ok) throw new HttpError(errorMsg, res.status)
-        return await res.json() as T
-    } finally {
-        activeApiRequests--
-    }
-}
-
-let lastWarmupAt = 0
-// Throttles warmup attempts; it does not guarantee a warm Lambda instance.
-const WARM_WINDOW_MS = 4 * 60 * 1000
-
-export function maybeWarmup() {
-    if (activeApiRequests > 0) return
-    if (Date.now() - lastWarmupAt < WARM_WINDOW_MS) return
-    lastWarmupAt = Date.now()
-
-    fetch(`${API_BASE}/api/suburbs/search?q=sy`, { keepalive: true, cache: 'no-store' }).catch(() => {})
+    const res = await fetch(publicApiUrl(path), { signal })
+    if (!res.ok) throw new HttpError(errorMsg, res.status)
+    return res.json()
 }
 
 type ProfileKind = 'language' | 'birthcountry' | 'education' | 'housingMix' | 'crime' | 'density' | 'amenities'
