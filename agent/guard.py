@@ -46,6 +46,8 @@ _classifier_llm = ChatOpenAI(
     openai_api_base="https://openrouter.ai/api/v1",
     max_tokens=4,
     temperature=0,
+    timeout=10,
+    max_retries=0,
 )
 _CLASSIFIER_SYSTEM = """You are a topic filter for SuburbLens, which analyses
 Australian suburbs (Sydney and Melbourne only) using census + crime data:

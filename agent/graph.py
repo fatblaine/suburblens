@@ -4,7 +4,7 @@ from langgraph.graph.message import add_messages
 from langgraph.graph import StateGraph, END
 from langchain_openai import ChatOpenAI
 from langchain_core.messages.utils import trim_messages, count_tokens_approximately
-from langchain_core.messages import SystemMessage, HumanMessage, RemoveMessage
+from langchain_core.messages import AIMessage, SystemMessage, HumanMessage, RemoveMessage, ToolMessage
 from typing_extensions import TypedDict
 from typing import Annotated
 import os
@@ -19,6 +19,8 @@ load_dotenv()
 class AgentState(TypedDict):
     messages: Annotated[list, add_messages]
     summary: str          # rolling summary of older, trimmed-away messages
+    reasoning_calls: int
+    tool_calls_used: int
 
 
 # --- LLM ---
@@ -41,7 +43,9 @@ _base_llm = ChatOpenAI(
     openai_api_base="https://openrouter.ai/api/v1",
     default_headers={"HTTP-Referer": "http://localhost:5000"},
     extra_body={"provider": _OPENROUTER_PROVIDER},
-    max_tokens=800
+    max_tokens=800,
+    timeout=20,
+    max_retries=0,
 )
 # tool-aware, used for the main reasoning step
 llm = _base_llm.bind_tools(tools)
@@ -121,11 +125,36 @@ CANARY = f"SL-CANARY-{secrets.token_hex(8)}"
 
 SUMMARY_THRESHOLD = 12   # summarize once the message count exceeds this
 KEEP_RECENT = 4          # keep this many recent messages verbatim after summarizing
+MAX_REASONING_CALLS = 8  # includes the final answer, plus at most one separate summary call
+MAX_TOOL_CALLS = 12
+
+
+class TurnBudgetExceeded(Exception):
+    """The agent cannot execute a tool batch within this turn's budget."""
 
 # --- Nodes ---
 
 
-def llm_node(state: AgentState):
+def start_turn(state: AgentState):
+    messages = state["messages"]
+    # A timed-out turn can leave a tool call without results in the checkpoint.
+    # Remove the unfinished batch before sending the next message to the model.
+    previous_index = len(messages) - 2
+    while previous_index >= 0 and isinstance(messages[previous_index], ToolMessage):
+        previous_index -= 1
+
+    removals = []
+    if previous_index >= 0:
+        previous = messages[previous_index]
+        if isinstance(previous, AIMessage) and previous.tool_calls:
+            call_ids = {call["id"] for call in previous.tool_calls}
+            result_ids = {message.tool_call_id for message in messages[previous_index + 1:-1]}
+            if result_ids != call_ids:
+                removals = [RemoveMessage(id=message.id) for message in messages[previous_index:-1]]
+    return {"messages": removals, "reasoning_calls": 0, "tool_calls_used": 0}
+
+
+async def llm_node(state: AgentState):
     sys = SYSTEM_PROMPT
     if state.get("summary"):
         sys += f"\n\nEarlier conversation summary:\n{state['summary']}"
@@ -145,11 +174,24 @@ def llm_node(state: AgentState):
         include_system=False,
         allow_partial=False,
     )
-    response = llm.invoke([SystemMessage(content=sys)] + trimmed)
-    return {"messages": [response]}
+    reasoning_calls = state["reasoning_calls"] + 1
+    # Reserve the last reasoning call for an answer without tools.
+    tool_capacity = MAX_TOOL_CALLS - state["tool_calls_used"]
+    if reasoning_calls == MAX_REASONING_CALLS:
+        tool_capacity = 0
+    model = llm if tool_capacity > 0 else llm_plain
+    response = await model.ainvoke([SystemMessage(content=sys)] + trimmed)
+    if len(response.tool_calls) > tool_capacity:
+        # Reject the entire oversized batch before ToolNode can dispatch it.
+        raise TurnBudgetExceeded
+    return {
+        "messages": [response],
+        "reasoning_calls": reasoning_calls,
+        "tool_calls_used": state["tool_calls_used"] + len(response.tool_calls),
+    }
 
 
-def summarize_node(state: AgentState):
+async def summarize_node(state: AgentState):
     """Layer 2: compress old messages into `summary` and delete them from the
     persisted state via RemoveMessage, so the checkpoint stays bounded."""
     existing = state.get("summary", "")
@@ -160,9 +202,9 @@ def summarize_node(state: AgentState):
         + "Keep suburb names, salCodes, and key numbers the user cares about. "
           "Be terse."
     )
-    summary = llm_plain.invoke(
+    summary = (await llm_plain.ainvoke(
         state["messages"] + [HumanMessage(content=instruction)]
-    ).content
+    )).content
     # Delete every message except the most recent KEEP_RECENT.
     deletions = [RemoveMessage(id=m.id)
                  for m in state["messages"][:-KEEP_RECENT]]
@@ -185,12 +227,14 @@ def should_continue(state: AgentState):
 
 def build_graph(checkpointer):
     builder = StateGraph(AgentState)
+    builder.add_node("start_turn", start_turn)
 
     builder.add_node("llm", llm_node)
     builder.add_node("tools", ToolNode(tools))
     builder.add_node("summarize", summarize_node)
 
-    builder.set_entry_point("llm")
+    builder.set_entry_point("start_turn")
+    builder.add_edge("start_turn", "llm")
 
     builder.add_conditional_edges(
         "llm",
