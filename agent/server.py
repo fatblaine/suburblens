@@ -12,7 +12,6 @@ from fastapi import FastAPI, Request, Depends, HTTPException
 from auth import require_registered_user
 from guard import CLASSIFIER_UNAVAILABLE, allow_message
 from audit import log_security_event
-from normalize import normalize
 import os
 import sys
 import asyncio
@@ -152,11 +151,7 @@ async def chat(req: ChatRequest, request: Request, user: dict = Depends(require_
         async with asyncio.timeout_at(deadline):
             guard = await allow_message(message)
             if not guard.allowed:
-                await log_security_event(
-                    pool, user_id=user["sub"], thread_id=req.thread_id,
-                    layer=guard.layer,
-                    snippet="" if guard.layer == CLASSIFIER_UNAVAILABLE else normalize(message),
-                )
+                await log_security_event(pool, user_id=user["sub"], layer=guard.layer)
     except TimeoutError:
         raise HTTPException(status_code=504, detail="The assistant timed out. Please try again.") from None
     if guard.layer == CLASSIFIER_UNAVAILABLE:
@@ -198,10 +193,7 @@ async def chat(req: ChatRequest, request: Request, user: dict = Depends(require_
                     buffer += chunk.content
                     if CANARY in buffer:
                         async with asyncio.timeout_at(deadline):
-                            await log_security_event(
-                                pool, user_id=user["sub"], thread_id=req.thread_id,
-                                layer="canary", snippet=normalize(message),
-                            )
+                            await log_security_event(pool, user_id=user["sub"], layer="canary")
                         yield "\n\n[Response withheld.]"
                         return
                     if len(buffer) > tail:
