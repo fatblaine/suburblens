@@ -28,6 +28,13 @@ const AMENITY_COLOR = '#3fb97f'
 const AMENITY_GRADIENT = 'linear-gradient(90deg, #16332a, #3fb97f)'
 const CRIME_COLOR = '#f2685c'
 const CRIME_GRADIENT = 'linear-gradient(90deg, #3fb97f, #f2c14e, #f2685c)'
+const CRIME_RATE_FORMAT = new Intl.NumberFormat('en-AU', { maximumFractionDigits: 1 })
+const CRIME_RATE_REASONS = {
+  below_population_threshold: 'Population under 2,000',
+  review_required: 'Population under review',
+  missing_population: 'No population estimate',
+  population_period_unavailable: 'No estimate for this year',
+}
 
 // Inline 24×24 stroke icons (paths only); rendered dim to sit beside a label.
 const ICON = {
@@ -153,6 +160,26 @@ function miniBench(goto, icon, label, { color, gradient, pct }) {
     <span class="ov-val" style="color:${color};">${text}</span>`)
 }
 
+function crimeSummary(crime) {
+  const periods = crime?.periods ?? []
+  const latest = periods.at(-1)
+  if (!Number.isFinite(latest?.total) || !Number.isInteger(latest.yearEnding)) return null
+
+  const rate = crime.residentRate?.yearEnding === latest.yearEnding ? crime.residentRate : null
+  const rateValue = Number.isFinite(rate?.incidentsPer100k)
+    ? CRIME_RATE_FORMAT.format(rate.incidentsPer100k)
+    : null
+  const benchmark = rateValue !== null ? crime.residentRateBenchmark : crime.benchmark
+  const validRank = benchmark?.cohortCount > 1
+    && Number.isFinite(benchmark.percentileRank)
+    && benchmark.percentileRank >= 0 && benchmark.percentileRank <= 1
+  const reason = rateValue === null && Object.hasOwn(CRIME_RATE_REASONS, rate?.status)
+    ? CRIME_RATE_REASONS[rate.status]
+    : null
+
+  return { latest, previous: periods.at(-2), rateValue, benchmark: validRank ? benchmark : null, reason }
+}
+
 function overviewPage({ tenure, density, amenities, education, crime }) {
   const rent = tenure.tenure?.rent ?? {}
   const t = TREND[tenure.trendLabel] ?? TREND.stable
@@ -179,9 +206,14 @@ function overviewPage({ tenure, density, amenities, education, crime }) {
     rows.push(miniBench('People', ICON.cap, 'Uni-qualified',
       { color: EDU_COLOR, gradient: EDU_GRADIENT, pct: education.benchmark.percentileRank * 100 }))
   }
-  if (usable(crime?.benchmark)) {
-    rows.push(miniBench('Safety', ICON.shield, 'Crime',
-      { color: CRIME_COLOR, gradient: CRIME_GRADIENT, pct: crime.benchmark.percentileRank * 100 }))
+  const recordedCrime = crimeSummary(crime)
+  if (recordedCrime) {
+    const { latest, rateValue } = recordedCrime
+    const hasRate = rateValue !== null
+    rows.push(overviewRow('Safety', ICON.shield, hasRate ? 'Crime rate' : 'Crime incidents', `
+      <span class="ov-val ov-wide">${rateValue ?? num(latest.total)}
+        <span class="dim">${hasRate ? 'per 100k' : 'total'} · YE ${latest.yearEnding}</span>
+      </span>`))
   }
 
   // Under three rows the overview is little more than the Housing page again,
@@ -263,29 +295,30 @@ function peoplePage({ language, birth, education }) {
 }
 
 function safetyPage({ crime }) {
-  const periods = crime?.periods ?? []
-  const last = periods[periods.length - 1]
-  const prev = periods[periods.length - 2]
-  const bm = crime?.benchmark
+  const summary = crimeSummary(crime)
+  if (!summary) return ''
+  const { latest, previous, rateValue, benchmark, reason } = summary
+  const hasRate = rateValue !== null
+  const reportingYear = `YE ${latest.yearEnding}`
 
-  // Direction year-on-year, since a raw incident count means little on its own.
+  // The API provides a resident rate only for the latest year.
   let changeRow = ''
-  if (last?.total != null && prev?.total > 0) {
-    const delta = ((last.total - prev.total) / prev.total) * 100
-    changeRow = statRow(ICON.trend, 'Change vs last year',
-                        `${delta > 0 ? '+' : ''}${delta.toFixed(1)}%`,
-                        `from ${num(prev.total)}`)
+  if (previous?.yearEnding === latest.yearEnding - 1 && previous.total > 0) {
+    const delta = ((latest.total - previous.total) / previous.total) * 100
+    changeRow = statRow(ICON.trend, 'Count change vs last year', `${delta > 0 ? '+' : ''}${delta.toFixed(1)}%`)
   }
 
   return [
-    last ? statRow(ICON.shield, 'Crime incidents', num(last.total), `yr ending ${last.yearEnding}`) : '',
+    hasRate ? statRow(ICON.shield, 'Incidents per 100,000 residents', rateValue, reportingYear) : '',
+    statRow(hasRate ? ICON.bars : ICON.shield, 'Total recorded incidents', num(latest.total), reportingYear),
+    hasRate ? '' : `<div class="crime-note">Resident rate unavailable${reason ? ` · ${reason}` : ''}</div>`,
     changeRow,
-    bm && bm.cohortCount > 1
+    benchmark
       ? benchRow({
-          label: `Crime rank vs ${crime.gccsaName ?? 'city'}`,
+          label: hasRate ? 'Rate rank in this city' : 'Count rank in this city',
           color: CRIME_COLOR, gradient: CRIME_GRADIENT,
-          pct: bm.percentileRank * 100,
-          scaleMid: `${num(bm.cohortCount)} suburbs · by count`,
+          pct: benchmark.percentileRank * 100,
+          scaleMid: `${num(benchmark.cohortCount)} suburbs · ${hasRate ? 'per 100k' : 'by count'}`,
         })
       : '',
   ].join('')
@@ -398,6 +431,7 @@ function renderOverlay(data) {
       }
       .value { font-size: 13px; font-weight: 600; color: #eef1f6; text-align: right; white-space: nowrap; }
       .dim { font-weight: 400; font-size: 11.5px; color: #5b606d; }
+      .crime-note { padding: 7px 0; font-size: 11.5px; color: #9aa0ad; }
       .mini { padding: 9px 0 10px; border-bottom: 1px solid rgba(255,255,255,.07); }
       .mini-title {
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;

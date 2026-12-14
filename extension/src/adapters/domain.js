@@ -22,8 +22,13 @@ function extractSuburb() {
   if (!m) return null
 
   // '-' → space, then collapse any accidental double spaces.
-  const name = decodeURIComponent(m[1]).replace(/-/g, ' ').replace(/\s+/g, ' ').trim()
-  if (!name) return null
+  let name
+  try {
+    name = decodeURIComponent(m[1]).replace(/-/g, ' ').replace(/\s+/g, ' ').trim()
+  } catch {
+    return null
+  }
+  if (!name || /[/,;]/.test(name)) return null
 
   return {
     name,                       // 'carlton' | 'st kilda'

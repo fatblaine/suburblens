@@ -1,32 +1,35 @@
 // Orchestrator (injected into the page). Ties the three pieces together:
-//   1. extractSuburb()  (realestate.js) — read suburb from the URL
+//   1. extractSuburb()  (site adapter) — read suburb from the URL
 //   2. ask background.js to hit the API  — content scripts can't call it directly (CORS)
 //   3. renderOverlay()  (overlay.js)     — draw the card, or remove it on no-match
 //
-// realestate.com.au is a SPA: navigating between suburbs changes the URL without a
-// full page reload, so we also poll for URL changes and re-run.
+// Both sites can navigate without reloading the content script.
+let latestLookup = 0
 
 function runSuburbLens() {
-  const info = extractSuburb()            // from realestate.js
-  if (!info) { removeOverlay(); return }  // not a suburb list page
+  const lookupId = ++latestLookup
+  const lookupUrl = location.href
+  const info = extractSuburb()
+  if (!info) { removeOverlay(); return }
 
-  renderLoading(info.name)                // spinner up front — the API round-trip
-                                          // can be slow on a Lambda cold start
+  renderLoading(info.name)
 
   chrome.runtime.sendMessage(
     {
       type: 'SUBURBLENS_LOOKUP',
       name: info.name,
       state: info.state,
-      postcode: info.postcode,            // bonus — background can use it to disambiguate
+      postcode: info.postcode,
     },
     (resp) => {
-      // lastError fires if the service worker was asleep / channel closed.
-      if (chrome.runtime.lastError || !resp || resp.error || resp.notFound) {
+      const error = chrome.runtime.lastError
+      // The URL may already have changed before the next polling tick.
+      if (lookupId !== latestLookup || location.href !== lookupUrl) return
+      if (error || !resp || resp.error || resp.notFound) {
         removeOverlay()
         return
       }
-      renderOverlay(resp)                 // from overlay.js — { suburb, tenure }
+      renderOverlay(resp)
     }
   )
 }
