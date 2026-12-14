@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useCallback, useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -19,6 +19,88 @@ const nextMsgId = () => ++msgSeq
 
 const AGENT_BASE = import.meta.env.VITE_AGENT_BASE ?? 'http://localhost:8001'
 
+interface ChatQuota {
+  remaining: number
+  limit: number
+  resetsAt: string
+}
+
+const SYDNEY_RESET = new Intl.DateTimeFormat('en-AU', {
+  timeZone: 'Australia/Sydney',
+  weekday: 'short',
+  hour: 'numeric',
+  minute: '2-digit',
+})
+
+function useChatQuota(open: boolean) {
+  const [quota, setQuota] = useState<ChatQuota>()
+  const [unavailable, setUnavailable] = useState(false)
+  const [exhausted, setExhausted] = useState(false)
+  const request = useRef<AbortController | null>(null)
+
+  const refresh = useCallback(async () => {
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
+
+    try {
+      const { data } = await supabase.auth.getSession()
+      if (!data.session?.access_token) throw new Error('Session unavailable')
+      const response = await fetch(`${AGENT_BASE}/chat/quota`, {
+        headers: { Authorization: `Bearer ${data.session.access_token}` },
+        signal: controller.signal,
+        cache: 'no-store',
+      })
+      if (!response.ok) throw new Error('Quota unavailable')
+      const result: ChatQuota = await response.json()
+      if (!Number.isInteger(result.remaining) || !Number.isInteger(result.limit)
+        || result.remaining < 0 || result.remaining > result.limit
+        || !Number.isFinite(Date.parse(result.resetsAt))) throw new Error('Invalid quota response')
+      if (!controller.signal.aborted) {
+        setQuota(result)
+        setExhausted(result.remaining === 0)
+        setUnavailable(false)
+      }
+    } catch {
+      if (!controller.signal.aborted) setUnavailable(true)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refresh()
+    }
+    const initialRefresh = window.setTimeout(() => void refresh(), 0)
+    window.addEventListener('focus', refreshWhenVisible)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    return () => {
+      window.clearTimeout(initialRefresh)
+      request.current?.abort()
+      window.removeEventListener('focus', refreshWhenVisible)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
+  }, [open, refresh])
+
+  const resetsAt = quota?.resetsAt
+  useEffect(() => {
+    if (!open || !resetsAt) return
+    const delay = Date.parse(resetsAt) - Date.now()
+    const timer = window.setTimeout(() => {
+      setExhausted(false)
+      void refresh()
+    }, Math.max(0, delay) + 250)
+    return () => window.clearTimeout(timer)
+  }, [open, resetsAt, refresh])
+
+  function markExhausted() {
+    setQuota(current => current && { ...current, remaining: 0 })
+    setExhausted(true)
+  }
+
+  return { quota, unavailable, exhausted, refresh, markExhausted }
+}
+
 // Keep Markdown text formatting without model-generated language classes or footnote IDs.
 const CHAT_MARKDOWN_COMPONENTS = {
   code: ({ children }) => <code>{children}</code>,
@@ -31,6 +113,7 @@ const SUGGESTIONS = [
   'What is the education level in Carlton?',
   'Top languages spoken at home in Box Hill?',
   'How has crime changed in Dandenong?',
+  'Compare Glebe and Ashfield by rental share, housing mix and crime.',
   'Which suburbs are near Newtown?',
 ]
 
@@ -47,11 +130,11 @@ const DISCOVERY = [
 const FAQ: { q: string; a: string }[] = [
   {
     q: 'What data can you look up?',
-    a: 'I can pull ABS Census data for a suburb across 2011, 2016 and 2021:\n• Tenure trends (owned / mortgage / rented) and the SuburbLens Index\n• Education qualification levels\n• Languages spoken at home\n• Country of birth\n• Nearby suburbs (within ~20km)\n\nPlus recorded crime incidents (yearly counts for Sydney and Melbourne suburbs).\n\nJust name a Sydney or Melbourne suburb.',
+    a: 'I can look up housing tenure, the SuburbLens Index (SuburbLens Custom), education, languages spoken at home, country of birth, housing mix, population density, nearby suburbs, local amenities and straight-line distances to the CBD and major universities. Crime data includes annual recorded incidents and the latest number per 100,000 residents where available. Ask about one suburb or compare up to four.',
   },
   {
     q: 'Where does the data come from?',
-    a: 'All figures come from the Australian Bureau of Statistics (ABS) Census — the 2011, 2016 and 2021 releases. Nothing is estimated or scraped.',
+    a: 'Tenure, education, language and birthplace trends use ABS Census data for 2011, 2016 and 2021, usually for an SA2 area that may cover multiple suburbs. Housing mix and population density use the 2021 Census at suburb level (SAL). Recorded crime comes from NSW BOCSAR and Victoria’s Crime Statistics Agency. Rates use ABS resident population estimates where available. Amenities come from OpenStreetMap. Distances are calculated from geographic coordinates and measure straight-line distance.',
   },
   {
     q: 'Which cities are covered?',
@@ -71,21 +154,7 @@ function lookupFaq(text: string): string | null {
 export default function AgentChat({ tall = false }: { tall?: boolean } = {}) {
   const { session, isGuest, user } = useAuth()
   const navigate = useNavigate()
-  // The home page's full-width (tall) chat starts open; elsewhere it's a toggle.
-  const [open, setOpen] = useState(tall)
-  const [messages, setMessages] = useState<Message[]>([])
-  const [input, setInput] = useState('')
-  const [loading, setLoading] = useState(false)
-  const bottomRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
-
-  // The agent rejects anonymous and signed-out callers server-side, so here we
-  // just hide the chat and invite them in. !session is a separate case from
-  // isGuest — a signed-out visitor is neither.
-  if (!session || isGuest) {
+  if (!session || isGuest || !user) {
     return (
       <div className="w-full">
         <button
@@ -98,14 +167,34 @@ export default function AgentChat({ tall = false }: { tall?: boolean } = {}) {
     )
   }
 
+  return <SignedInChat key={user.id} userId={user.id} tall={tall} />
+}
+
+function SignedInChat({ userId, tall }: { userId: string; tall: boolean }) {
+  const [open, setOpen] = useState(tall)
+  const [messages, setMessages] = useState<Message[]>([])
+  const [input, setInput] = useState('')
+  const [loading, setLoading] = useState(false)
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const chatRequest = useRef<AbortController | null>(null)
+  const { quota, unavailable, exhausted, refresh, markExhausted } = useChatQuota(open)
+  const resetLabel = quota && `${SYDNEY_RESET.format(new Date(quota.resetsAt))} Sydney time`
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
+
+  useEffect(() => () => chatRequest.current?.abort(), [])
+
   async function send(textArg?: string) {
     const text = (textArg ?? input).trim()
-    if (!text || loading) return
+    if (!text || chatRequest.current) return
+
+    const canned = lookupFaq(text)
+    if (exhausted && !canned) return
 
     setInput('')
 
-    // B — generic FAQ: answer instantly client-side, skip the LLM entirely.
-    const canned = lookupFaq(text)
     if (canned) {
       setMessages(prev => [...prev, { id: nextMsgId(), role: 'user', text }, { id: nextMsgId(), role: 'agent', text: canned }])
       return
@@ -115,6 +204,8 @@ export default function AgentChat({ tall = false }: { tall?: boolean } = {}) {
     // content is sent — just the fact that a question was asked.
     track('agent_question')
 
+    const controller = new AbortController()
+    chatRequest.current = controller
     setLoading(true)
     setMessages(prev => [...prev, { id: nextMsgId(), role: 'user', text }])
     setMessages(prev => [...prev, { id: nextMsgId(), role: 'agent', text: '' }])
@@ -134,21 +225,23 @@ export default function AgentChat({ tall = false }: { tall?: boolean } = {}) {
 
       const res = await fetch(`${AGENT_BASE}/chat`, {
         method: 'POST',
+        signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         // thread_id = user id so the agent's persisted history follows the
         // account across devices/reloads.
-        body: JSON.stringify({ message: text, thread_id: user?.id ?? 'default' }),
+        body: JSON.stringify({ message: text, thread_id: userId }),
       })
 
       if (!res.ok || !res.body) {
+        if (res.status === 429) markExhausted()
         setLastAgent(
           res.status === 401 || res.status === 403
             ? 'Please log in with an account to use the AI assistant.'
             : res.status === 429
-            ? "You've reached today's limit of 50 questions. Please come back tomorrow."
+            ? "You've used today's AI questions. The limit resets at midnight Sydney time."
             : res.status === 503 || res.status === 504
             ? 'The AI assistant is temporarily unavailable. Please try again in a moment.'
             : `Error: agent returned ${res.status}.`
@@ -161,18 +254,22 @@ export default function AgentChat({ tall = false }: { tall?: boolean } = {}) {
 
       while (true) {
         const { done, value } = await reader.read()
-        if (done) break
-        const chunk = decoder.decode(value)
-        setMessages(prev => {
+        const chunk = decoder.decode(value, { stream: !done })
+        if (chunk) setMessages(prev => {
           const next = [...prev]
           next[next.length - 1] = { ...next[next.length - 1], role: 'agent', text: next[next.length - 1].text + chunk }
           return next
         })
+        if (done) break
       }
     } catch {
-      setLastAgent('Error: could not reach agent service.')
+      if (!controller.signal.aborted) setLastAgent('Could not reach the AI assistant. Please try again.')
     } finally {
-      setLoading(false)
+      chatRequest.current = null
+      if (!controller.signal.aborted) {
+        setLoading(false)
+        void refresh()
+      }
     }
   }
 
@@ -220,6 +317,7 @@ export default function AgentChat({ tall = false }: { tall?: boolean } = {}) {
                       <button
                         key={q}
                         onClick={() => send(q)}
+                        disabled={loading || exhausted}
                         className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-white/10 text-faint hover:text-fg text-xs transition-colors text-left"
                       >
                         {q}
@@ -236,6 +334,7 @@ export default function AgentChat({ tall = false }: { tall?: boolean } = {}) {
                       <button
                         key={q}
                         onClick={() => send(q)}
+                        disabled={loading || exhausted}
                         className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-white/10 text-faint hover:text-fg text-xs transition-colors text-left"
                       >
                         {q}
@@ -279,7 +378,7 @@ export default function AgentChat({ tall = false }: { tall?: boolean } = {}) {
                 <button
                   key={q}
                   onClick={() => send(q)}
-                  disabled={loading}
+                  disabled={loading || (exhausted && !lookupFaq(q))}
                   className="shrink-0 px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-white/10 text-faint hover:text-fg text-xs whitespace-nowrap transition-colors disabled:opacity-40"
                 >
                   {q}
@@ -288,7 +387,14 @@ export default function AgentChat({ tall = false }: { tall?: boolean } = {}) {
             </div>
           )}
 
-          <div className="px-3 pb-3 pt-2 border-t border-white/[0.07] flex gap-2">
+          <p role="status" className="border-t border-white/[0.07] px-3 pt-2 font-mono text-xs text-muted">
+            {unavailable
+              ? (exhausted ? 'Daily AI questions used · Resets at midnight Sydney time' : 'Remaining AI questions unavailable')
+              : quota
+                ? `${quota.remaining} / ${quota.limit} AI questions left today · Resets ${resetLabel}`
+                : exhausted ? 'Daily AI questions used · Resets at midnight Sydney time' : 'Checking remaining AI questions…'}
+          </p>
+          <div className="px-3 pb-3 pt-2 flex gap-2">
             <input
               value={input}
               onChange={e => setInput(e.target.value)}
@@ -299,7 +405,7 @@ export default function AgentChat({ tall = false }: { tall?: boolean } = {}) {
             />
             <button
               onClick={() => send()}
-              disabled={loading || !input.trim()}
+              disabled={loading || !input.trim() || (exhausted && !lookupFaq(input))}
               className="px-5 py-3 bg-lemon hover:brightness-95 text-ink font-display font-semibold rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Send

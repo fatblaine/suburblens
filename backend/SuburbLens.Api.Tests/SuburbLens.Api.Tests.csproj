@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SuburbLens.Api\SuburbLens.Api.csproj" />
+    <None Include="..\..\agent\suburb_metrics.json" Link="suburb_metrics.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

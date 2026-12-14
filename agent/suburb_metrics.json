@@ -1,0 +1,120 @@
+{
+  "tenure": {
+    "endpoint": "/api/suburbs/{salCode}/tenure",
+    "response": "TenureResponse",
+    "source": "ABS Census Time Series Profile",
+    "geography": "primary SA2",
+    "period": "2011, 2016 and 2021",
+    "units": "dwelling share in percent, changes in percentage points",
+    "rules": "Shared SA2 data can describe both suburbs but cannot distinguish them. Rented share gives no rent price, vacancy or availability. Label the SuburbLens Index as SuburbLens Custom and use it only to describe changes in tenure.",
+    "fields": {
+      "salCode": "string", "sa2Code": "string", "sa2Name": "string",
+      "tenure.outright.y2021": "number?", "tenure.mortgage.y2021": "number?",
+      "tenure.rent.y2011": "number?", "tenure.rent.y2016": "number?", "tenure.rent.y2021": "number?",
+      "residencyShiftIndex": "number?"
+    }
+  },
+  "education": {
+    "endpoint": "/api/suburbs/{salCode}/education",
+    "response": "EducationResponse",
+    "source": "ABS Census Time Series Profile",
+    "geography": "primary SA2",
+    "period": "2011, 2016 and 2021",
+    "units": "qualification share in percent",
+    "rules": "Name the SA2 where relevant. Educational attainment does not measure school quality.",
+    "fields": { "sa2Code": "string", "sa2Name": "string", "y2021.universityPct": "number?" }
+  },
+  "language": {
+    "endpoint": "/api/suburbs/{salCode}/language",
+    "response": "LanguageResponse",
+    "source": "ABS Census Time Series Profile",
+    "geography": "primary SA2",
+    "period": "2011, 2016 and 2021",
+    "units": "share speaking a language at home in percent",
+    "rules": "Name the SA2 where relevant and label the result as language spoken at home.",
+    "fields": { "sa2Code": "string", "y2021.languages[].language": "string", "y2021.languages[].pct": "number?" }
+  },
+  "birthcountry": {
+    "endpoint": "/api/suburbs/{salCode}/birthcountry",
+    "response": "BirthCountryResponse",
+    "source": "ABS Census Time Series Profile",
+    "geography": "primary SA2",
+    "period": "2011, 2016 and 2021",
+    "units": "share born in each country in percent",
+    "rules": "Name the SA2 where relevant. Birthplace does not establish ethnicity or citizenship.",
+    "fields": { "sa2Code": "string", "y2021.countries[].country": "string", "y2021.countries[].pct": "number?" }
+  },
+  "housing_mix": {
+    "endpoint": "/api/suburbs/{salCode}/housing-mix",
+    "response": "HousingMixResponse",
+    "source": "ABS Census General Community Profile",
+    "geography": "SAL",
+    "period": "censusYear",
+    "units": "dwelling counts, occupied-dwelling shares in percent, attached dwellings per 100 separate houses",
+    "rules": "Attached dwellings are apartments plus townhouses. The benchmark is the same city's median ratio. A census share does not indicate current listings.",
+    "fields": {
+      "censusYear": "number", "housing.apartmentSharePct": "number?", "housing.townhouseSharePct": "number?",
+      "housing.separateHouses": "number", "housing.totalOccupiedPrivateDwellings": "number",
+      "housing.attachedDwellingsPer100Houses": "number?", "housing.cityMedianAttachedDwellingsPer100Houses": "number?"
+    }
+  },
+  "crime": {
+    "endpoint": "/api/suburbs/{salCode}/crime",
+    "response": "CrimeResponse",
+    "source": "NSW BOCSAR or Victoria Crime Statistics Agency, with ABS SA1 resident population estimates via QGSO where available",
+    "geography": "SAL",
+    "period": "years ending June; the population-adjusted rate is for the latest reported year",
+    "units": "recorded incidents and recorded incidents per 100,000 residents",
+    "rules": "For same-city comparisons use rates for the same year when all relevant suburbs have them. Use residentRateBenchmark for rate percentiles among suburbs with a published rate; benchmark ranks total incidents. A missing rate or percentile is unknown. If only counts are available, report counts with their year and the rate's known missing reason. Keep explicit zeroes. Report the population reference date when citing the rate. Use annual counts for historical trends. Report cross-state figures separately with sources; do not rank them because recording rules differ. Resident rates include events involving visitors and do not estimate personal risk.",
+    "fields": {
+      "periods[].yearEnding": "number", "periods[].total": "number",
+      "periods[].categories[].category": "string", "periods[].categories[].incidents": "number",
+      "benchmark.percentileRank": "number", "residentRate.yearEnding": "number",
+      "residentRate.incidentsPer100k": "number?", "residentRate.populationDate": "string?",
+      "residentRate.status": "string", "residentRateBenchmark.percentileRank": "number",
+      "residentRateBenchmark.cohortCount": "number"
+    },
+    "missingRateReasons": {
+      "below_population_threshold": "The resident population is below 2,000.",
+      "review_required": "The population estimate is under review.",
+      "missing_population": "There is no population estimate for the suburb.",
+      "population_period_unavailable": "There is no population estimate for the reporting period."
+    }
+  },
+  "density": {
+    "endpoint": "/api/suburbs/{salCode}/density",
+    "response": "DensityResponse",
+    "source": "ABS Census General Community Profile",
+    "geography": "SAL",
+    "period": "censusYear",
+    "units": "usual residents per square kilometre",
+    "rules": "The area includes parks, water and non-residential land. The percentile compares suburbs in the same city.",
+    "fields": { "censusYear": "number", "personsPerSqkm": "number?", "benchmark.percentileRank": "number" }
+  },
+  "amenities": {
+    "endpoint": "/api/suburbs/{salCode}/amenities",
+    "response": "AmenityResponse",
+    "source": "OpenStreetMap",
+    "geography": "mapped points within SAL",
+    "period": "periodically refreshed snapshot",
+    "units": "mapped locations and mapped locations per square kilometre",
+    "rules": "Food, nightlife and grocery counts are indicative. Zero mapped locations can reflect incomplete coverage. The percentile compares density within the same city. These counts do not measure walking routes or access to locations across the boundary.",
+    "fields": {
+      "counts.food": "number", "counts.nightlife": "number", "counts.grocery": "number",
+      "counts.total": "number", "totalPerSqkm": "number?", "benchmark.percentileRank": "number"
+    }
+  },
+  "distances": {
+    "endpoint": "/api/suburbs/{salCode}/distances",
+    "response": "PoiDistancesResponse",
+    "source": "PostGIS geodesic distance from the suburb centroid to mapped points of interest",
+    "geography": "SAL centroid",
+    "period": "current reference locations",
+    "units": "API metres; cite straight-line kilometres",
+    "rules": "Distances refer to the CBD and supported campuses only. They do not measure route length or travel time.",
+    "fields": {
+      "distances[].name": "string", "distances[].category": "string", "distances[].distanceMeters": "number",
+      "distances[].code": "string", "distances[].shortName": "string?"
+    }
+  }
+}
