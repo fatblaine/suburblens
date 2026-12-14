@@ -1,20 +1,22 @@
-from graph import build_graph, CANARY
+from graph import build_graph, CANARY, TurnBudgetExceeded
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool
 from langchain_core.messages import HumanMessage
 from pydantic import BaseModel
+from psycopg import Error as PostgresError
+from openai import APITimeoutError
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, Request, Depends, HTTPException
 from auth import require_registered_user
-from guard import allow_message
+from guard import CLASSIFIER_UNAVAILABLE, allow_message
 from audit import log_security_event
-from normalize import normalize
 import os
 import sys
 import asyncio
-from contextlib import asynccontextmanager
+import logging
+from contextlib import aclosing, asynccontextmanager
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -28,6 +30,7 @@ DB_URI = os.environ.get("SUPABASE_DB_URL")
 # Supabase's root CA. sslmode=verify-full checks the server certificate against it
 # (plain "require" only encrypts, so an impostor server would still get the password).
 SUPABASE_CA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "certs", "supabase-ca.crt")
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -48,12 +51,14 @@ async def lifespan(app: FastAPI):
             app.state.pool = pool
             app.state.graph = build_graph(checkpointer)
             yield
-    else:
-        # No Supabase configured → fall back to in-memory for local dev.
-        # Without a pool we can't persist per-user usage, so rate limiting is skipped.
-        app.state.pool = None
-        app.state.graph = build_graph(MemorySaver())
-        yield
+        return
+
+    if os.getenv("FLY_APP_NAME") or os.getenv("AI_ALLOW_IN_MEMORY") != "1":
+        raise RuntimeError("SUPABASE_DB_URL is required to enforce the AI daily quota.")
+    # Local development can opt into memory-only history without a durable quota.
+    app.state.pool = None
+    app.state.graph = build_graph(MemorySaver())
+    yield
 
 
 server = FastAPI(lifespan=lifespan)
@@ -77,18 +82,18 @@ server.add_middleware(
 
 # Each registered user may ask at most this many questions per day (Sydney time).
 DAILY_LIMIT = int(os.environ.get("AI_DAILY_LIMIT", "50"))
+QUOTA_TIMEOUT_SECONDS = 5
+CHAT_TIMEOUT_SECONDS = 60
 
 # Reject oversized messages before any LLM cost. trim_messages only bounds the
 # HISTORY sent to the model, not the current turn's input, so cap it here.
 MAX_MESSAGE_CHARS = int(os.environ.get("AI_MAX_MESSAGE_CHARS", "2000"))
 
 
-async def check_and_increment_quota(pool, user_id: str) -> int:
-    """Atomically bump today's usage for a user and return the new count.
-
-    The 'day' resets at Sydney midnight. Blocked (over-limit) requests still
-    increment the counter, which is harmless since they're rejected anyway.
-    """
+async def reserve_daily_quota(pool, user_id: str) -> bool:
+    """Atomically reserve one request for the current Sydney day, up to the limit."""
+    if DAILY_LIMIT <= 0:
+        return False
     async with pool.connection() as conn:
         async with conn.cursor() as cur:
             await cur.execute(
@@ -97,12 +102,12 @@ async def check_and_increment_quota(pool, user_id: str) -> int:
                 values (%s, (now() at time zone 'Australia/Sydney')::date, 1)
                 on conflict (user_id, usage_date)
                 do update set count = ai_usage.count + 1
+                where ai_usage.count < %s
                 returning count
                 """,
-                (user_id,),
+                (user_id, DAILY_LIMIT),
             )
-            row = await cur.fetchone()
-            return row[0]
+            return await cur.fetchone() is not None
 
 
 class ChatRequest(BaseModel):
@@ -123,42 +128,41 @@ async def chat(req: ChatRequest, request: Request, user: dict = Depends(require_
             detail=f"Message too long (max {MAX_MESSAGE_CHARS} characters).",
         )
 
-    # Fetched up front so the guard's reject/fail_open paths can audit-log too.
+    deadline = asyncio.get_running_loop().time() + CHAT_TIMEOUT_SECONDS
     pool = request.app.state.pool
+    if pool is not None:
+        # Reserve before the guard can incur any provider cost, including rejected turns.
+        try:
+            async with asyncio.timeout(QUOTA_TIMEOUT_SECONDS):
+                reserved = await reserve_daily_quota(pool, user["sub"])
+        except (PostgresError, TimeoutError):
+            logger.exception("AI quota reservation failed")
+            raise HTTPException(
+                status_code=503, detail="The assistant is temporarily unavailable. Please try again.",
+            ) from None
+        if not reserved:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Daily limit of {DAILY_LIMIT} questions reached. Please try again tomorrow.",
+            )
 
-    # Off-topic / prompt-injection gate (Layers 0-2). Runs before the quota
-    # bump and the graph so obvious attacks and off-topic asks cost no LLM
-    # reasoning; rejected turns get a streamed refusal instead.
-    guard = await allow_message(message)
+    # The classifier and graph share one request deadline.
+    try:
+        async with asyncio.timeout_at(deadline):
+            guard = await allow_message(message)
+            if not guard.allowed:
+                await log_security_event(pool, user_id=user["sub"], layer=guard.layer)
+    except TimeoutError:
+        raise HTTPException(status_code=504, detail="The assistant timed out. Please try again.") from None
+    if guard.layer == CLASSIFIER_UNAVAILABLE:
+        raise HTTPException(status_code=503, detail="The assistant could not check your message. Please try again.")
     if not guard.allowed:
-        # Audit point 1: blocked by regex (L1) or classifier (L2).
-        await log_security_event(
-            pool, user_id=user["sub"], thread_id=req.thread_id,
-            layer=guard.layer, snippet=normalize(message),
-        )
-
         async def refuse():
             yield ("I'm the SuburbLens suburb analyst — I can only help with "
                    "Australian suburbs (Sydney & Melbourne) and their census/crime "
                    "data. Ask me about a suburb's tenure, rent, education, languages, "
                    "birth countries, crime, or nearby areas.")
         return StreamingResponse(refuse(), media_type="text/plain")
-
-    # Audit point 2: classifier errored and we failed OPEN — request proceeds,
-    # but record the security exposure so it's visible, not silent.
-    if guard.layer == "fail_open":
-        await log_security_event(
-            pool, user_id=user["sub"], thread_id=req.thread_id,
-            layer="fail_open", snippet=normalize(message),
-        )
-
-    if pool is not None:
-        count = await check_and_increment_quota(pool, user["sub"])
-        if count > DAILY_LIMIT:
-            raise HTTPException(
-                status_code=429,
-                detail=f"Daily limit of {DAILY_LIMIT} questions reached. Please try again tomorrow.",
-            )
 
     graph = request.app.state.graph
     safe_thread = f'{user["sub"]}::{req.thread_id[:64]}'
@@ -171,31 +175,37 @@ async def chat(req: ChatRequest, request: Request, user: dict = Depends(require_
         # through split across chunk boundaries; emit only confirmed-clean text.
         buffer = ""
         tail = len(CANARY)
-        async for event in graph.astream_events(input_state, config, version="v2"):
-            if event["event"] == "on_chat_model_stream":
-                # Only stream the answer node ("llm"). The "summarize" node is
-                # internal history compression — its tokens (which intentionally
-                # keep salCodes) must never reach the user.
-                if event.get("metadata", {}).get("langgraph_node") != "llm":
-                    continue
-                chunk = event["data"]["chunk"]
-                if not chunk.content:
-                    continue
-                buffer += chunk.content
-                if CANARY in buffer:                 # prompt leak detected
-                    # Audit point 3: canary hit — Layers 0-3 may have been
-                    # bypassed. Highest-priority signal; should be rare/zero.
-                    await log_security_event(
-                        pool, user_id=user["sub"], thread_id=req.thread_id,
-                        layer="canary", snippet=normalize(message),
-                    )
-                    yield "\n\n[Response withheld.]"
-                    return
-                if len(buffer) > tail:
-                    yield buffer[:-tail]
-                    buffer = buffer[-tail:]
-        if CANARY not in buffer:
-            yield buffer
+        try:
+            async with aclosing(graph.astream_events(input_state, config, version="v2")) as events:
+                while True:
+                    async with asyncio.timeout_at(deadline):
+                        event = await anext(events, None)
+                    if event is None:
+                        break
+                    if event["event"] != "on_chat_model_stream":
+                        continue
+                    # Only the answer node's tokens are visible to the user.
+                    if event.get("metadata", {}).get("langgraph_node") != "llm":
+                        continue
+                    chunk = event["data"]["chunk"]
+                    if not chunk.content:
+                        continue
+                    buffer += chunk.content
+                    if CANARY in buffer:
+                        async with asyncio.timeout_at(deadline):
+                            await log_security_event(pool, user_id=user["sub"], layer="canary")
+                        yield "\n\n[Response withheld.]"
+                        return
+                    if len(buffer) > tail:
+                        yield buffer[:-tail]
+                        buffer = buffer[-tail:]
+        except (TimeoutError, APITimeoutError):
+            yield "\n\n[The assistant timed out. Please try again.]"
+            return
+        except TurnBudgetExceeded:
+            yield "\n\n[This question needs too many lookups. Please try a more specific question.]"
+            return
+        yield buffer
 
     return StreamingResponse(generate(), media_type="text/plain")
 

@@ -4,7 +4,7 @@ import PageMeta from '../components/PageMeta'
 
 // Chrome Web Store requires a reachable contact for the listing's privacy tab.
 const CONTACT_EMAIL = 'suburblens@outlook.com'
-const LAST_UPDATED = '6 August 2026'
+const LAST_UPDATED = '14 December 2026'
 
 function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return (
@@ -123,7 +123,7 @@ export default function PrivacyPage() {
                 <strong className="text-fg">Microsoft Clarity</strong> (from Microsoft) — records anonymous{' '}
                 <strong className="text-fg">session replays</strong> (how the page was scrolled and clicked)
                 and aggregate <strong className="text-fg">heatmaps</strong>. It masks text you type into fields
-                by default.
+                by default. The AI assistant masks drafts, sent messages, and replies in Clarity replays.
               </li>
               <li>
                 <strong className="text-fg">Google Analytics</strong> (from Google) — counts{' '}
@@ -225,9 +225,10 @@ export default function PrivacyPage() {
                 enforce a fair-use limit.
               </li>
               <li>
-                <strong className="text-fg">Blocked-input records.</strong> If our safety filter blocks a
-                message, we keep a short excerpt of it together with a one-way hash of your user id — not the
-                id itself — so we can tell whether the filter is working.
+                <strong className="text-fg">Security-event records.</strong> We record the event type and time
+                when the safety filter blocks a request, becomes unavailable, or flags a possible disclosure
+                of internal instructions. We may generate a pseudonymous tag from your account ID using a
+                server-held key to identify repeat events. Daily cleanup removes records older than 30 days.
               </li>
             </ul>
             <p>
