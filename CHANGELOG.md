@@ -1,5 +1,37 @@
 # Changelog
 
+## [3.1.0](https://github.com/fatblaine/suburblens/compare/suburblens-v3.0.0...suburblens-v3.1.0) (2026-12-14)
+
+
+### Features
+
+* **agent:** show chat quota and compare suburbs ([bebf342](https://github.com/fatblaine/suburblens/commit/bebf3428ea764e902c1a71de6babfe991fbdb53a))
+* **agent:** show chat quota and compare suburbs ([8a81a88](https://github.com/fatblaine/suburblens/commit/8a81a882b1e5ac582a216e8288e0ed6f30eb700d))
+* **extension:** show resident crime rates and fix suburb matching ([375c79e](https://github.com/fatblaine/suburblens/commit/375c79e59d84262093e404d691a0a4de3b9344f6))
+* **extension:** show resident crime rates and fix suburb matching ([b503e2b](https://github.com/fatblaine/suburblens/commit/b503e2bfaf05c68a0651c4478b0686502d3e9dde))
+
+
+### Bug Fixes
+
+* **agent:** enforce chat quota before paid model calls ([17eb583](https://github.com/fatblaine/suburblens/commit/17eb5830cd1e5c5014314e54f68e3164704d1ab7))
+* **agent:** enforce chat quota before paid model calls ([793c27b](https://github.com/fatblaine/suburblens/commit/793c27bc1121dc619cafe261a2d6b0005f2c29b3))
+* **agent:** isolate chat summaries from system instructions ([f7cd7d8](https://github.com/fatblaine/suburblens/commit/f7cd7d8afb9b0ab3ccaab9f5715ea1e10dc1514a))
+* **agent:** isolate chat summaries from system instructions ([dd51461](https://github.com/fatblaine/suburblens/commit/dd51461ed03a5df7fbfa09994d7c12aa8f0f6a47))
+* **agent:** minimize security audit data ([c28ae5c](https://github.com/fatblaine/suburblens/commit/c28ae5c126bff8ea3c7fc631cd382cbff575ca82))
+* **agent:** minimize security audit data ([3aa7ff4](https://github.com/fatblaine/suburblens/commit/3aa7ff448888d3723c949fa2e889039d603ae10f))
+* **frontend:** mask ai chat in clarity replays ([c8179d4](https://github.com/fatblaine/suburblens/commit/c8179d4d8db0bd93e722ec67965a5f4b22b1603c))
+* **frontend:** mask ai chat in clarity replays ([a0e62df](https://github.com/fatblaine/suburblens/commit/a0e62df9f106b4014359e199e0b535b22991f737))
+* **map:** show incident totals when crime rates are unavailable ([3025498](https://github.com/fatblaine/suburblens/commit/30254980aab8a09e11718b6c30bc0795f92715a5))
+* **map:** show incident totals when crime rates are unavailable ([961b48c](https://github.com/fatblaine/suburblens/commit/961b48cd3afd40212bfb99a34c76f6fb1fe1a1e5))
+* **map:** show incident totals when crime rates are unavailable ([72f06f8](https://github.com/fatblaine/suburblens/commit/72f06f8b81055e135a2f150c65d90b9960fd1ea1))
+* release ai chat security and privacy updates ([9f64f88](https://github.com/fatblaine/suburblens/commit/9f64f88e8e78ce55c1a8207c9e77a9dc93de53f8))
+
+
+### Refactors
+
+* remove redundant agent initialization and unused frontend code ([4692d1b](https://github.com/fatblaine/suburblens/commit/4692d1bc471bf6ebbb7b4df7b3d383e02e15ace6))
+* remove redundant agent initialization and unused frontend code ([6083a7c](https://github.com/fatblaine/suburblens/commit/6083a7cb95f2e66e8d3aad46be2b4a6312a5b5f7))
+
 ## [3.0.0](https://github.com/fatblaine/suburblens/compare/suburblens-v2.3.0...suburblens-v3.0.0) (2026-12-08)
 
 
