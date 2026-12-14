@@ -18,10 +18,10 @@ const cache = new Map()
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type !== 'SUBURBLENS_LOOKUP') return
-  lookup(msg.name, msg.state)
+  lookup(msg.name, msg.state, msg.postcode)
     .then(sendResponse)
     .catch(err => sendResponse({ error: String(err) }))
-  return true   
+  return true
 })
 
 // Fetch JSON, but treat a non-2xx (e.g. 404) as "no data here" → null, so a
@@ -35,23 +35,39 @@ async function fetchJsonOrNull(url) {
   }
 }
 
-async function lookup(name, state) {
+async function lookup(name, state, postcode) {
+  if (typeof name !== 'string' || !name.trim() || !Object.hasOwn(STATE_NAME, state)) {
+    return { notFound: true }
+  }
   const r1 = await fetch(`${API_BASE}/api/suburbs/search?q=${encodeURIComponent(name)}`)
   if (!r1.ok) throw new Error(`search ${r1.status}`)
-  const results = await r1.json()
-  const match = pickMatch(results, name, state)
-  if (!match) return { notFound: true }
+  const matches = exactMatches(await r1.json(), name, state)
+  if (matches.length === 0) return { notFound: true }
 
+  let [match] = matches
+  let matchedTenure
+  if (matches.length > 1) {
+    if (!/^\d{4}$/.test(postcode)) return { notFound: true }
+    // The tenure response holds the suburb's primary postcode. Use it only to
+    // resolve a tie, since the same suburb can include other postcodes.
+    const candidates = await Promise.all(matches.map(async (suburb) => ({
+      suburb,
+      tenure: cache.get(suburb.salCode)?.tenure
+        ?? await fetchJsonOrNull(`${API_BASE}/api/suburbs/${suburb.salCode}/tenure`),
+    })))
+    const atPostcode = candidates.filter((candidate) => candidate.tenure?.postcode === postcode)
+    if (atPostcode.length !== 1) return { notFound: true }
+    match = atPostcode[0].suburb
+    matchedTenure = atPostcode[0].tenure
+  }
   if (cache.has(match.salCode)) return cache.get(match.salCode)
 
   const base = `${API_BASE}/api/suburbs/${match.salCode}`
 
-  // tenure is required; the rest are best-effort — crime 404s for the few
-  // localities with no recorded incidents, and any dimension can be missing for a given suburb. All seven
-  // fire in parallel, so total latency is the slowest one, not the sum.
+  // Fetch the profiles in parallel. Tenure is required; other profiles can be missing.
   const [tenure, crime, education, density, amenities, language, birth] =
     await Promise.all([
-      fetchJsonOrNull(`${base}/tenure`),
+      matchedTenure ?? fetchJsonOrNull(`${base}/tenure`),
       fetchJsonOrNull(`${base}/crime`),
       fetchJsonOrNull(`${base}/education`),
       fetchJsonOrNull(`${base}/density`),
@@ -68,22 +84,22 @@ async function lookup(name, state) {
 
 // geo_sal appends a disambiguation suffix to interstate duplicates,
 // e.g. 'Carlton (Vic.)', 'Glebe (NSW)'. Strip the trailing "(...)" so the
-// name compares equal to the plain suburb name from the URL.
+// name compares equal to the plain suburb name from the URL. Domain also
+// encodes spaces and hyphens the same way.
 function baseName(s) {
-  return s.toLowerCase().replace(/\s*\(.*\)\s*$/, '').trim()
+  return s.normalize('NFC').toLowerCase()
+    .replace(/\s*\((?:nsw|vic|qld|wa|sa|tas|act|nt)\.?\)\s*$/, '')
+    .replace(/’/g, "'")
+    .replace(/[\s-]+/g, ' ')
+    .trim()
 }
 
-function pickMatch(results, name, state) {
-  if (!Array.isArray(results) || results.length === 0) return null
-  const lower = name.toLowerCase()
+function exactMatches(results, name, state) {
+  if (!Array.isArray(results)) return []
+  const requestedName = baseName(name)
   const wantState = STATE_NAME[state]
-
-  const sameName = results.filter(r => baseName(r.salName) === lower)
-  const pool = sameName.length ? sameName : results
-
-  // We always know the state from the URL, so require it — never fall back to
-  // a same-named suburb in a DIFFERENT state (that's what mislabelled
-  // 'Carlton (Vic.)' as Carlton NSW). No state match → treat as not found.
-  if (wantState) return pool.find(r => r.stateName === wantState) || null
-  return pool[0]
+  return results.filter((result) => result?.stateName === wantState
+    && typeof result.salName === 'string'
+    && baseName(result.salName) === requestedName
+    && /^[12]\d{4}$/.test(result.salCode))
 }
