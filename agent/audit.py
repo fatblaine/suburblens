@@ -1,36 +1,34 @@
-"""Security-event audit writes.
+"""Best-effort audit writes for security events, with only event metadata."""
 
-Design rule #1: NEVER affect the main request. Any failure here is swallowed and
-printed, never raised — audit logging is an accessory, a DB blip must not 500 a
-user. Design rule #2: privacy minimisation — store a non-reversible hash of the
-user id and a truncated, normalised payload snippet, never the raw identity or
-full message. Only called on abnormal paths (blocked / classifier unavailable / canary);
-normal questions are never written.
-"""
-import hashlib
+import hmac
+import logging
+import os
+
+logger = logging.getLogger(__name__)
+SECURITY_LAYERS = {"regex", "classifier", "classifier_unavailable", "canary"}
 
 
-def hash_user(sub: str) -> str:
-    """Fold the Supabase user id into a short, non-reversible hash. Lets us
-    correlate 'the same user probing repeatedly' without storing who they are."""
-    return hashlib.sha256(sub.encode()).hexdigest()[:16]
+def account_pseudonym(user_id: str) -> str | None:
+    secret = os.getenv("AI_AUDIT_HASH_KEY")
+    if not secret:
+        return None
+    digest = hmac.digest(secret.encode(), user_id.encode(), "sha256").hex()
+    return f"hmac-sha256:{digest}"
 
 
-async def log_security_event(pool, *, user_id: str, thread_id: str, layer: str, snippet: str) -> None:
-    """Insert one security event. Silently skips when pool is None (local dev
-    without Supabase). Never raises."""
-    if pool is None:
+async def log_security_event(pool, *, user_id: str, layer: str) -> None:
+    """Record an allowed event type and an optional pseudonymous account tag."""
+    if pool is None or layer not in SECURITY_LAYERS:
         return
     try:
         async with pool.connection() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
                     """
-                    insert into ai_security_events (user_hash, thread_id, layer, snippet)
-                    values (%s, %s, %s, %s)
+                    insert into public.ai_security_events (user_hash, layer)
+                    values (%s, %s)
                     """,
-                    (hash_user(user_id), thread_id[:64], layer, snippet[:500]),
+                    (account_pseudonym(user_id), layer),
                 )
-    except Exception as e:
-        # An audit-write failure must never drag down the user's request.
-        print(f"[audit] failed to log security event ({layer}): {e!r}")
+    except Exception as error:
+        logger.warning("Security event audit write failed (%s)", type(error).__name__)

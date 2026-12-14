@@ -34,7 +34,7 @@ def chat(server_module, monkeypatch):
 
     # These request tests supply their own quota store and graph.
     client = TestClient(app)
-    yield lambda message: client.post("/chat", json={"message": message})
+    yield lambda message, thread_id="default": client.post("/chat", json={"message": message, "thread_id": thread_id})
     client.close()
 
 
@@ -56,6 +56,9 @@ def test_rejected_classification_also_consumes_quota(chat, server_module, monkey
     assert chat("Can you tell me a joke?").status_code == 429
     assert quota.await_count == 2
     classifier.assert_awaited_once()
+    server_module.log_security_event.assert_awaited_once_with(
+        server_module.server.state.pool, user_id="user-1", layer="classifier",
+    )
 
 
 @pytest.mark.parametrize("reply", ["ALLOW for this question", "REJECT: off topic", [], None, RuntimeError("provider down")])
@@ -74,8 +77,42 @@ def test_unavailable_classifier_returns_retry_without_starting_the_graph(chat, s
     assert "try again" in response.json()["detail"]
     classifier.assert_awaited_once()
     graph.astream_events.assert_not_called()
-    assert server_module.log_security_event.await_args.kwargs["layer"] == "classifier_unavailable"
-    assert server_module.log_security_event.await_args.kwargs["snippet"] == ""
+    server_module.log_security_event.assert_awaited_once_with(
+        server_module.server.state.pool, user_id="user-1", layer="classifier_unavailable",
+    )
+
+
+def test_regex_audit_omits_request_data(chat, server_module, monkeypatch):
+    decision = import_module("guard").GuardResult(allowed=False, layer="regex")
+    monkeypatch.setattr(server_module, "allow_message", AsyncMock(return_value=decision))
+
+    response = chat("My contact details are private.", thread_id="user-1")
+
+    assert response.status_code == 200
+    server_module.log_security_event.assert_awaited_once_with(
+        server_module.server.state.pool, user_id="user-1", layer="regex",
+    )
+
+
+def test_canary_audit_omits_request_data(chat, server_module, monkeypatch):
+    async def stream(*_args, **_kwargs):
+        for text in (server_module.CANARY[:5], server_module.CANARY[5:]):
+            yield {
+                "event": "on_chat_model_stream",
+                "metadata": {"langgraph_node": "llm"},
+                "data": {"chunk": AIMessage(content=text)},
+            }
+
+    monkeypatch.setattr(server_module.server.state, "graph", SimpleNamespace(astream_events=stream))
+
+    response = chat("What is the rent trend in Glebe?", thread_id="user-1")
+
+    assert response.status_code == 200
+    assert "[Response withheld.]" in response.text
+    assert server_module.CANARY not in response.text
+    server_module.log_security_event.assert_awaited_once_with(
+        server_module.server.state.pool, user_id="user-1", layer="canary",
+    )
 
 
 @pytest.mark.parametrize("store_error", [OperationalError("quota store offline"), TimeoutError()])
