@@ -143,6 +143,8 @@ export default function AgentChat({ tall = false }: { tall?: boolean } = {}) {
             ? 'Please log in with an account to use the AI assistant.'
             : res.status === 429
             ? "You've reached today's limit of 50 questions. Please come back tomorrow."
+            : res.status === 503 || res.status === 504
+            ? 'The AI assistant is temporarily unavailable. Please try again in a moment.'
             : `Error: agent returned ${res.status}.`
         )
         return

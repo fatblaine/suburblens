@@ -4,7 +4,7 @@ Design rule #1: NEVER affect the main request. Any failure here is swallowed and
 printed, never raised — audit logging is an accessory, a DB blip must not 500 a
 user. Design rule #2: privacy minimisation — store a non-reversible hash of the
 user id and a truncated, normalised payload snippet, never the raw identity or
-full message. Only called on the abnormal paths (blocked / fail_open / canary);
+full message. Only called on abnormal paths (blocked / classifier unavailable / canary);
 normal questions are never written.
 """
 import hashlib

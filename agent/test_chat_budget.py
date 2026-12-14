@@ -24,6 +24,8 @@ def server_module(monkeypatch):
 @pytest.fixture
 def chat(server_module, monkeypatch):
     app = server_module.server
+    classifier = SimpleNamespace(ainvoke=AsyncMock(return_value=AIMessage(content="ALLOW")))
+    monkeypatch.setattr(import_module("guard"), "_classifier_llm", classifier)
     monkeypatch.setitem(app.dependency_overrides, server_module.require_registered_user, lambda: {"sub": "user-1"})
     monkeypatch.setattr(app.state, "pool", object(), raising=False)
     monkeypatch.setattr(app.state, "graph", server_module.build_graph(MemorySaver()), raising=False)
@@ -54,6 +56,26 @@ def test_rejected_classification_also_consumes_quota(chat, server_module, monkey
     assert chat("Can you tell me a joke?").status_code == 429
     assert quota.await_count == 2
     classifier.assert_awaited_once()
+
+
+@pytest.mark.parametrize("reply", ["ALLOW for this question", "REJECT: off topic", [], None, RuntimeError("provider down")])
+def test_unavailable_classifier_returns_retry_without_starting_the_graph(chat, server_module, monkeypatch, reply):
+    classifier = import_module("guard")._classifier_llm.ainvoke
+    if isinstance(reply, Exception):
+        classifier.side_effect = reply
+    else:
+        classifier.return_value = SimpleNamespace(content=reply)
+    graph = SimpleNamespace(astream_events=AsyncMock())
+    monkeypatch.setattr(server_module.server.state, "graph", graph)
+
+    response = chat("What is the rent trend in Glebe?")
+
+    assert response.status_code == 503
+    assert "try again" in response.json()["detail"]
+    classifier.assert_awaited_once()
+    graph.astream_events.assert_not_called()
+    assert server_module.log_security_event.await_args.kwargs["layer"] == "classifier_unavailable"
+    assert server_module.log_security_event.await_args.kwargs["snippet"] == ""
 
 
 @pytest.mark.parametrize("store_error", [OperationalError("quota store offline"), TimeoutError()])
