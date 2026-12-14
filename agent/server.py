@@ -10,7 +10,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, Request, Depends, HTTPException
 from auth import require_registered_user
-from guard import allow_message
+from guard import CLASSIFIER_UNAVAILABLE, allow_message
 from audit import log_security_event
 from normalize import normalize
 import os
@@ -151,13 +151,16 @@ async def chat(req: ChatRequest, request: Request, user: dict = Depends(require_
     try:
         async with asyncio.timeout_at(deadline):
             guard = await allow_message(message)
-            if not guard.allowed or guard.layer == "fail_open":
+            if not guard.allowed:
                 await log_security_event(
                     pool, user_id=user["sub"], thread_id=req.thread_id,
-                    layer=guard.layer, snippet=normalize(message),
+                    layer=guard.layer,
+                    snippet="" if guard.layer == CLASSIFIER_UNAVAILABLE else normalize(message),
                 )
     except TimeoutError:
         raise HTTPException(status_code=504, detail="The assistant timed out. Please try again.") from None
+    if guard.layer == CLASSIFIER_UNAVAILABLE:
+        raise HTTPException(status_code=503, detail="The assistant could not check your message. Please try again.")
     if not guard.allowed:
         async def refuse():
             yield ("I'm the SuburbLens suburb analyst — I can only help with "
