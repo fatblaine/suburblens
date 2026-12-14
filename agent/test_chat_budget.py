@@ -1,6 +1,8 @@
 """Offline regression tests for the /chat quota and per-turn work budgets."""
 
-from asyncio import Event
+from asyncio import Event, run
+from contextlib import asynccontextmanager, closing
+from datetime import datetime, timezone
 from importlib import import_module
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -146,6 +148,45 @@ def test_local_memory_mode_is_explicit(server_module, monkeypatch):
     with TestClient(server_module.server) as client:
         assert client.get("/health").status_code == 200
         assert server_module.server.state.pool is None
+        assert client.get("/chat/quota").status_code in (401, 403)
+
+
+def test_chat_quota_reads_only_authenticated_account_without_reserving(chat, server_module, monkeypatch):
+    quota = {"remaining": 8, "limit": 12, "resetsAt": "2026-12-14T13:00:00+00:00"}
+    read = AsyncMock(return_value=quota)
+    monkeypatch.setattr(server_module, "read_daily_quota", read)
+
+    with closing(TestClient(server_module.server)) as client:
+        response = client.get("/chat/quota?user_id=other-account")
+
+    assert response.status_code == 200
+    assert response.json() == quota
+    assert response.headers["cache-control"] == "private, no-store"
+    read.assert_awaited_once_with(server_module.server.state.pool, "user-1")
+    server_module.reserve_daily_quota.assert_not_awaited()
+
+
+@pytest.mark.parametrize("used,left", [(0, 12), (4, 8), (14, 0)])
+def test_chat_quota_uses_configured_limit_and_store_reset_time(server_module, monkeypatch, used, left):
+    reset = datetime(2026, 12, 14, 13, tzinfo=timezone.utc)
+    cursor = SimpleNamespace(execute=AsyncMock(), fetchone=AsyncMock(return_value=(used, reset)))
+
+    @asynccontextmanager
+    async def get_cursor():
+        yield cursor
+
+    @asynccontextmanager
+    async def get_connection():
+        yield SimpleNamespace(cursor=get_cursor)
+
+    monkeypatch.setattr(server_module, "DAILY_LIMIT", 12)
+    result = run(server_module.read_daily_quota(SimpleNamespace(connection=get_connection), "user-1"))
+
+    assert result == {"remaining": left, "limit": 12, "resetsAt": reset.isoformat()}
+    query, args = cursor.execute.await_args.args
+    assert "Australia/Sydney" in query
+    assert "u.user_id = %s" in query
+    assert args == ("user-1",)
 
 
 def tool_batch(prefix, count):

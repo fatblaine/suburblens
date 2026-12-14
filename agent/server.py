@@ -6,7 +6,7 @@ from langchain_core.messages import HumanMessage
 from pydantic import BaseModel
 from psycopg import Error as PostgresError
 from openai import APITimeoutError
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, Request, Depends, HTTPException
 from auth import require_registered_user
@@ -113,6 +113,40 @@ async def reserve_daily_quota(pool, user_id: str) -> bool:
 class ChatRequest(BaseModel):
     message: str
     thread_id: str = "default"
+
+
+async def read_daily_quota(pool, user_id: str) -> dict:
+    async with pool.connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                with sydney_day as (
+                    select (now() at time zone 'Australia/Sydney')::date as today
+                )
+                select coalesce(u.count, 0),
+                       ((d.today + 1)::timestamp at time zone 'Australia/Sydney')
+                from sydney_day d
+                left join ai_usage u on u.usage_date = d.today and u.user_id = %s
+                """,
+                (user_id,),
+            )
+            used, resets_at = await cur.fetchone()
+    limit = max(0, DAILY_LIMIT)
+    return {"remaining": max(0, limit - used), "limit": limit, "resetsAt": resets_at.isoformat()}
+
+
+@server.get("/chat/quota")
+async def chat_quota(request: Request, user: dict = Depends(require_registered_user)):
+    pool = request.app.state.pool
+    headers = {"Cache-Control": "private, no-store"}
+    if pool is not None:
+        try:
+            async with asyncio.timeout(QUOTA_TIMEOUT_SECONDS):
+                quota = await read_daily_quota(pool, user["sub"])
+            return JSONResponse(quota, headers=headers)
+        except (PostgresError, TimeoutError):
+            logger.exception("AI quota lookup failed")
+    raise HTTPException(status_code=503, detail="Could not load the daily chat quota.", headers=headers)
 
 
 @server.post("/chat")

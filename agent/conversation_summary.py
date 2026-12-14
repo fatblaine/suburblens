@@ -1,5 +1,6 @@
 """Bounded, data-only format for rolling chat summaries."""
 
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints, ValidationError
@@ -25,12 +26,13 @@ class SummaryFact(BaseModel):
     sal_code: SalCode
     metric: Literal[
         "owned_pct", "mortgage_pct", "rented_pct", "university_pct", "language_pct",
-        "birth_country_pct", "crime_incidents", "population_density", "amenity_count",
+        "birth_country_pct", "crime_incidents", "crime_incidents_per_100k", "population_density", "amenity_count",
         "distance_km", "apartment_share_pct", "attached_per_100_houses",
     ]
     value: FiniteFloat
     year: int | None = Field(default=None, ge=2000, le=2100)
     category: Label | None = None
+    population_date: date | None = None
 
 
 class ConversationSummary(BaseModel):

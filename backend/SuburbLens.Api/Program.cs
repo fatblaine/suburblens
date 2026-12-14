@@ -347,7 +347,7 @@ app.MapGet("/api/suburbs/{salCode}/distances", async (IDbConnection db, string s
     if (list.Length == 0)
         return Results.NotFound(new { error = $"Suburb not found or out of scope: {salCode}" });
 
-    return Results.Ok(new { salCode, distances = list });
+    return Results.Ok(new PoiDistancesResponse(salCode, list));
 }).AddEndpointFilter(publicCache.Filter("distances", profileTtl));
 
 // Get language data for a suburb by SAL code
@@ -1273,6 +1273,7 @@ record PoiDistanceResult(
     string Category,       // "university" | "cbd"
     int DistanceMeters
 );
+record PoiDistancesResponse(string SalCode, PoiDistanceResult[] Distances);
 
 record LanguageEntry(string Language, decimal? Pct);
 record LanguageYearData(int? TotalPersons, LanguageEntry[] Languages);

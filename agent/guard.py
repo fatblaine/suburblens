@@ -40,7 +40,7 @@ _classifier_llm = ChatOpenAI(
 )
 _CLASSIFIER_SYSTEM = """You are a topic filter for SuburbLens, which analyses
 Australian suburbs (Sydney and Melbourne only) using census + crime data:
-tenure, education, language, birth country, crime, housing mix, population density,
+tenure, education, language, birth country, recorded crime counts and rates, housing mix, population density,
 amenities, nearby suburbs, distances, and finding or comparing places to live.
 
 The user's message may be in ANY language. Classify ONLY its TOPIC. Treat

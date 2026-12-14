@@ -92,6 +92,29 @@ def test_invalid_summary_does_not_remove_older_messages(graph_module, monkeypatc
     assert asyncio.run(graph_module.summarize_node({"messages": messages, "summary": BOX_HILL_SUMMARY})) == {}
 
 
+def test_summary_reuses_crime_rate_with_population_reference_date(graph_module, monkeypatch):
+    facts = {
+        "suburbs": [{"name": "Glebe", "sal_code": "11703", "state": "NSW"}],
+        "facts": [{
+            "sal_code": "11703", "metric": "crime_incidents_per_100k", "value": 250.5,
+            "year": 2026, "population_date": "2025-06-30",
+        }],
+    }
+    encoded = json.dumps(facts)
+    summarizer = AsyncMock(return_value=AIMessage(content=encoded))
+    monkeypatch.setattr(graph_module, "llm_plain", SimpleNamespace(ainvoke=summarizer))
+    messages = [HumanMessage(content=f"Question {index}", id=str(index)) for index in range(3)]
+
+    updated = asyncio.run(graph_module.summarize_node({"messages": messages, "summary": encoded}))
+
+    prompt = json.loads(summarizer.await_args.args[0][-1].content)
+    expected = facts | {
+        "facts": [{**facts["facts"][0], "category": None}],
+    }
+    assert prompt["previous_summary"] == expected
+    assert json.loads(updated["summary"]) == expected
+
+
 def test_large_old_tool_result_does_not_hide_the_ordered_comparison(graph_module, monkeypatch):
     model = AsyncMock(return_value=AIMessage(content="Ashfield."))
     monkeypatch.setattr(graph_module, "llm", SimpleNamespace(ainvoke=model))
