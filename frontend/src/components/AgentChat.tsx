@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
@@ -18,6 +18,12 @@ let msgSeq = 0
 const nextMsgId = () => ++msgSeq
 
 const AGENT_BASE = import.meta.env.VITE_AGENT_BASE ?? 'http://localhost:8001'
+
+// Keep Markdown text formatting without model-generated language classes or footnote IDs.
+const CHAT_MARKDOWN_COMPONENTS = {
+  code: ({ children }) => <code>{children}</code>,
+  li: ({ children }) => <li>{children}</li>,
+} satisfies Components
 
 // Suburb-specific examples — clicking sends them to the agent (LLM + tools).
 const SUGGESTIONS = [
@@ -181,7 +187,10 @@ export default function AgentChat({ tall = false }: { tall?: boolean } = {}) {
       </button>
 
       {open && (
-        <div className="mt-2 bg-surface border border-white/[0.07] rounded-xl shadow-2xl shadow-black/40 overflow-hidden">
+        <div
+          data-clarity-mask="true"
+          className="mt-2 bg-surface border border-white/[0.07] rounded-xl shadow-2xl shadow-black/40 overflow-hidden"
+        >
 
           <div className={`${tall ? 'h-[300px] sm:h-[440px]' : 'h-64'} overflow-y-auto px-4 py-3 space-y-2`}>
             {messages.length === 0 && (
@@ -246,7 +255,15 @@ export default function AgentChat({ tall = false }: { tall?: boolean } = {}) {
       {m.role === 'agent'
         ? (m.text
             ? <div className="markdown-body space-y-2">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.text}</ReactMarkdown>
+                {/* Clarity can record link destinations separately from masked content. */}
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={CHAT_MARKDOWN_COMPONENTS}
+                  disallowedElements={['a']}
+                  unwrapDisallowed
+                >
+                  {m.text}
+                </ReactMarkdown>
               </div>
             : <span className="text-faint animate-pulse">…</span>)
         : m.text}

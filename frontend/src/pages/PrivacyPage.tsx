@@ -123,7 +123,7 @@ export default function PrivacyPage() {
                 <strong className="text-fg">Microsoft Clarity</strong> (from Microsoft) — records anonymous{' '}
                 <strong className="text-fg">session replays</strong> (how the page was scrolled and clicked)
                 and aggregate <strong className="text-fg">heatmaps</strong>. It masks text you type into fields
-                by default.
+                by default. The AI assistant masks drafts, sent messages, and replies in Clarity replays.
               </li>
               <li>
                 <strong className="text-fg">Google Analytics</strong> (from Google) — counts{' '}
