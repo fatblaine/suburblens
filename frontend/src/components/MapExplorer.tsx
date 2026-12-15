@@ -161,6 +161,7 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
   const [metric, setMetric] = useState<Metric>(initialView?.metric ?? 'rsi')
   const [selection, setSelection] = useState<Selection | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
+  const [mobileSummaryExpanded, setMobileSummaryExpanded] = useState(true)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -498,8 +499,9 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
       </div>
       {mobile && comparison && comparison.suburbs.length > 0 && <MobileComparisonBar comparison={comparison} />}
       {mobile && selection && (
-        <MobileSuburbSummary key={selection.suburb.salCode} ref={mobilePreview} suburb={selection.suburb}
-          metric={metric} cityName={cityName} inComparison={inComparison} onCompare={onCompare} onViewDetails={viewDetails} />
+        <MobileSuburbSummary ref={mobilePreview} suburb={selection.suburb}
+          metric={metric} cityName={cityName} inComparison={inComparison} onCompare={onCompare} onViewDetails={viewDetails}
+          expanded={mobileSummaryExpanded} onToggle={() => setMobileSummaryExpanded(value => !value)} />
       )}
       <div className="border-t border-white/10 px-3 md:hidden">
         <details className="group">
@@ -736,16 +738,15 @@ function SuburbSummary({ suburb, metric, cityName, inComparison, onCompare, onCl
   )
 }
 
-function MobileSuburbSummary({ ref, suburb, metric, cityName, inComparison, onCompare, onViewDetails }:
-  SuburbSummaryProps & { ref: React.Ref<HTMLDivElement> }) {
+function MobileSuburbSummary({ ref, suburb, metric, cityName, inComparison, onCompare, onViewDetails, expanded, onToggle }:
+  SuburbSummaryProps & { ref: React.Ref<HTMLDivElement>; expanded: boolean; onToggle: () => void }) {
   const detailsId = useId()
-  const [expanded, setExpanded] = useState(false)
   const name = shortSuburbName(suburb.salName)
   return (
     <aside aria-label="Selected suburb" className="border-t border-white/10 px-2 py-1.5 sm:px-3">
       <div ref={ref} className="flex items-center justify-between gap-2">
         <button type="button" className={`${MAP_ACTION} flex min-w-0 flex-1 items-center gap-2 text-left text-fg hover:bg-surface-2`}
-          aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded(value => !value)}>
+          aria-expanded={expanded} aria-controls={detailsId} onClick={onToggle}>
           <span className="min-w-0">
             <span className="block truncate font-display text-base font-semibold">{name}</span>
             <span className="block text-xs font-normal text-muted">Suburb summary</span>
