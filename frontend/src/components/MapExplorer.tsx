@@ -15,15 +15,9 @@ import { TYPOGRAPHY } from '../lib/theme'
 import { shortSuburbName } from '../lib/trend'
 import { BELOW_MD, useMediaQuery } from '../lib/useMediaQuery'
 import { useReducedMotion } from '../lib/useReducedMotion'
-import { mapView, type MapCity as City, type MapSurface, type MapMetric as Metric } from '../lib/mapView'
+import { cityOf, mapView, type MapCity as City, type MapSurface, type MapMetric as Metric } from '../lib/mapView'
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl)
-
-// Which city a search result belongs to (results span both cities; the map
-// only holds one at a time). gccsaName is "Greater Sydney" / "Greater Melbourne".
-function cityOf(gccsaName: string): City {
-  return gccsaName.includes('Melbourne') ? 'melbourne' : 'sydney'
-}
 
 // Minimal shapes for the heatmap GeoJSON. Deliberately local rather than the
 // global `GeoJSON` namespace, which isn't in scope under the CI build (`tsc -b`).
@@ -146,8 +140,9 @@ export interface MapFocusRequest {
   suburb: SuburbSearchResult
 }
 
-export default function MapExplorer({ surface, comparison, focusRequest }: {
+export default function MapExplorer({ surface, initialCity, comparison, focusRequest }: {
   surface: MapSurface
+  initialCity: City
   comparison?: MapComparison
   focusRequest?: MapFocusRequest
 }) {
@@ -155,8 +150,11 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
   const queryClient = useQueryClient()
   const reduceMotion = useReducedMotion()
   const mobile = useMediaQuery(BELOW_MD)
-  const [initialView] = useState(() => mapView.read(surface))
-  const [city, setCity] = useState<City>(initialView?.city ?? 'sydney')
+  const [initialView] = useState(() => {
+    const saved = mapView.read(surface)
+    return !focusRequest && saved?.city === initialCity ? saved : undefined
+  })
+  const [city, setCity] = useState<City>(initialCity)
   const [crimeRateBands, setCrimeRateBands] = useState<CrimeRateBands>()
   const [metric, setMetric] = useState<Metric>(initialView?.metric ?? 'rsi')
   const [selection, setSelection] = useState<Selection | null>(null)
@@ -356,6 +354,7 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
   }
 
   function changeCity(target: City) {
+    mapView.clear(surface)
     cityRef.current = target
     loadedCity.current = null
     features.current = null
@@ -435,7 +434,11 @@ export default function MapExplorer({ surface, comparison, focusRequest }: {
         <select aria-label="Map city" value={city} className="min-h-11 w-[7.5rem] rounded-lg border border-white/10 bg-surface-2 px-2 text-base font-medium text-fg [color-scheme:dark] focus-visible:outline-2 focus-visible:outline-lemon sm:w-auto sm:px-3 sm:text-sm"
           onChange={event => {
             const target = event.target.value as City
-            if (target !== cityRef.current) { selectionIntent.current++; void changeCity(target) }
+            if (target !== cityRef.current) {
+              mapView.savePreferredCity(target)
+              selectionIntent.current++
+              void changeCity(target)
+            }
           }}>
           <option value="sydney">Sydney</option>
           <option value="melbourne">Melbourne</option>

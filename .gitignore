@@ -15,6 +15,7 @@ backend/**/bin/
 backend/**/obj/
 backend/**/appsettings.Development.json
 backend/**/*.user
+backend/SuburbLens.Api/geoip/*.mmdb
 
 # SAM build artifacts
 backend/.aws-sam/
