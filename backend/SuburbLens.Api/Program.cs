@@ -17,6 +17,7 @@ builder.Services.AddProblemDetails();
 
 // Lambda hosting
 builder.Services.AddAWSLambdaHosting(LambdaEventSource.HttpApi);
+builder.Services.AddSingleton<IpDefaultMapCity>();
 
 // Connection string resolution (once at startup; baked into SnapStart snapshot):
 //  1. Local dev: SUPABASE_DB_URL from appsettings.Development.json / env var.
@@ -154,6 +155,12 @@ if (app.Environment.IsDevelopment())
 const int MaxBatch = 50;
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+
+app.MapGet("/api/map/default-city", (HttpContext http, IpDefaultMapCity locator) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(new { city = locator.Resolve(http) });
+});
 
 app.MapGet("/api/suburbs/popular", async (IDbConnection db) =>
 {

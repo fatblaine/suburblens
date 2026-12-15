@@ -3,12 +3,47 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { FeatureCollection, Polygon, MultiPolygon } from 'geojson'
 import type { SuburbSearchResult, TenureResponse, NearbySuburbsResponse, PoiDistancesResponse, LanguageResponse, BirthCountryResponse, EducationResponse, HousingMixResponse, CrimeResponse, DensityResponse, AmenityResponse } from '../types/api'
 import { supabase } from '../lib/supabase'
-import { CACHE_POLICY, DAY, HttpError, publicApiUrl, publicKey, retryPublicQuery } from '../lib/queryPolicy'
+import { API_BASE, CACHE_POLICY, DAY, HttpError, publicApiUrl, publicKey, retryPublicQuery } from '../lib/queryPolicy'
+import type { MapCity } from '../lib/mapView'
 
 async function fetchJson<T>(path: string, errorMsg = 'Request failed', signal?: AbortSignal): Promise<T> {
     const res = await fetch(publicApiUrl(path), { signal })
     if (!res.ok) throw new HttpError(errorMsg, res.status)
     return res.json()
+}
+
+const DEFAULT_MAP_CITY_TIMEOUT_MS = 500
+
+async function fetchDefaultMapCity(): Promise<MapCity> {
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), DEFAULT_MAP_CITY_TIMEOUT_MS)
+
+    try {
+        const response = await fetch(`${API_BASE}/api/map/default-city`, {
+            signal: controller.signal,
+            cache: 'no-store',
+        })
+        if (!response.ok) return 'sydney'
+
+        const payload: { city?: unknown } | null = await response.json()
+        return payload?.city === 'melbourne' ? 'melbourne' : 'sydney'
+    } catch {
+        return 'sydney'
+    } finally {
+        window.clearTimeout(timeout)
+    }
+}
+
+export function useDefaultMapCity(enabled: boolean) {
+    return useQuery({
+        queryKey: ['default-map-city'],
+        queryFn: fetchDefaultMapCity,
+        enabled,
+        staleTime: Infinity,
+        gcTime: Infinity,
+        retry: false,
+        networkMode: 'always',
+    })
 }
 
 type ProfileKind = 'language' | 'birthcountry' | 'education' | 'housingMix' | 'crime' | 'density' | 'amenities'

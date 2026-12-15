@@ -13,6 +13,9 @@
     <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
     <!-- Supabase root CA (public), referenced by Root Certificate=certs/supabase-ca.crt. -->
     <None Update="certs\supabase-ca.crt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="geoip/GeoLite2-City.mmdb"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -21,6 +24,7 @@
     <PackageReference Include="Amazon.Lambda.Serialization.SystemTextJson" Version="2.4.5" />
     <PackageReference Include="AWSSDK.SimpleSystemsManagement" Version="4.0.8.7" />
     <PackageReference Include="Dapper" Version="2.1.72" />
+    <PackageReference Include="MaxMind.GeoIP2" Version="6.2.0" />
     <PackageReference Include="Npgsql" Version="8.0.5" />
     <PackageReference Include="StackExchange.Redis" Version="2.8.16" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
