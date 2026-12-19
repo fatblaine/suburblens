@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.2.0](https://github.com/fatblaine/suburblens/compare/suburblens-v3.1.0...suburblens-v3.2.0) (2026-12-19)
+
+
+### Features
+
+* **map:** detect the default city from visitor IP ([d7ee84f](https://github.com/fatblaine/suburblens/commit/d7ee84fdb9118849e89f674adde324b3f2566160))
+* **map:** detect the default city from visitor IP ([7bce9b4](https://github.com/fatblaine/suburblens/commit/7bce9b43bc789680115d596cc2f7f445da56ccfc))
+* **map:** release default city and mobile summary updates ([02cd9bb](https://github.com/fatblaine/suburblens/commit/02cd9bb5f091c79b920cea1fab416311916adecd))
+
+
+### Bug Fixes
+
+* **agent:** resolve official suburb names before fuzzy matches ([fc81388](https://github.com/fatblaine/suburblens/commit/fc81388ec2e9876804eb11eb03f0f33239c89f56))
+* **agent:** resolve official suburb names before fuzzy matches ([b468b8e](https://github.com/fatblaine/suburblens/commit/b468b8e02c43c2f88e94997da61fcc06891f171f))
+* **map:** keep mobile suburb summaries open ([c9cccb8](https://github.com/fatblaine/suburblens/commit/c9cccb8f9ac283d465c8d8e5839d5c64c78ad2e9))
+* **map:** keep mobile suburb summaries open ([73d6a01](https://github.com/fatblaine/suburblens/commit/73d6a01d7001c5403dd007dcd1aef9770e126c92))
+
 ## [3.1.0](https://github.com/fatblaine/suburblens/compare/suburblens-v3.0.0...suburblens-v3.1.0) (2026-12-14)
 
 
