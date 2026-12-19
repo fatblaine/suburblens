@@ -61,7 +61,7 @@ async def _profile(metric: str, sal_code: str) -> dict:
 @tool
 async def search_suburb(name: str) -> list[dict] | dict:
     """Search for Australian suburbs by name. Returns salCode, salName, stateName.
-    Always call this first to get the salCode before fetching any suburb data."""
+    Use this before fetching data for one suburb. For a comparison, use compare_suburbs."""
     return await _get("/api/suburbs/search", q=name)
 
 
@@ -166,7 +166,8 @@ async def compare_suburbs(
     destination: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None,
 ) -> dict:
     """Compare 2–4 named suburbs in the user's order across up to five metrics.
-    Resolves names and fetches data in one step. Supply the state if known. Use
+    Resolves names and fetches data in one step. Pass the suburb name alone in
+    name and supply NSW or VIC in state when known. Use
     English census labels for language/birth_country and a campus name, short
     name (e.g. USYD), or CBD for destination. Ask about unresolved locations
     before comparing. Missing values are unknown."""

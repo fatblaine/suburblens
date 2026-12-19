@@ -1,6 +1,7 @@
 """Resolve suburb names and fetch bounded, compact comparison results."""
 
 import asyncio
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, StringConstraints
@@ -16,6 +17,17 @@ ComparisonMetric = Literal[
 ]
 
 STATE_NAMES = {"NSW": "New South Wales", "VIC": "Victoria"}
+STATE_CODES = {label.casefold(): code for code, name in STATE_NAMES.items() for label in (code, name)}
+STATE_CITIES = {"NSW": "greater sydney", "VIC": "greater melbourne"}
+STATE_LABEL = r"NSW|VIC\.?|New South Wales|Victoria"
+QUALIFIED_SUBURB = re.compile(
+    rf"(?P<name>.+?)(?:\s*\(\s*(?P<parenthesized>{STATE_LABEL})\s*\)|[\s,]+(?P<suffix>{STATE_LABEL}))"
+    r"(?:\s*[-–—,]\s*(?P<city>Greater Sydney|Greater Melbourne))?",
+    re.IGNORECASE,
+)
+OFFICIAL_SUBURB = re.compile(
+    r"(?P<name>.+?)\s*\((?:(?P<area>[^()]+?)\s+-\s+)?(?:nsw|vic\.?)\)",
+)
 SA2_FIELDS = ("sa2Code", "sa2Name")
 
 
@@ -31,6 +43,35 @@ def _in_state(query, candidates):
     if not query.state:
         return candidates
     return [row for row in candidates if row.get("stateName") in (query.state, STATE_NAMES[query.state])]
+
+
+def _normalize_suburb(query: ComparisonSuburb) -> ComparisonSuburb:
+    match = QUALIFIED_SUBURB.fullmatch(query.name)
+    if not match:
+        return query
+    name = match["name"].strip()
+    state = STATE_CODES[(match["parenthesized"] or match["suffix"]).casefold().rstrip(".")]
+    city = match["city"]
+    if len(name) < 2 or (query.state and query.state != state) or (city and city.casefold() != STATE_CITIES[state]):
+        return query
+    return query.model_copy(update={"name": name, "state": state})
+
+
+def _exact_matches(name, candidates):
+    requested = name.casefold()
+    matches = []
+    for row in candidates:
+        label = row["salName"].casefold()
+        official = OFFICIAL_SUBURB.fullmatch(label)
+        names = {label}
+        if official:
+            base = official["name"]
+            names.add(base)
+            if area := official["area"]:
+                names.add(f"{base} ({area})")
+        if requested in names:
+            matches.append(row)
+    return matches
 
 
 def _compact_crime(profile):
@@ -108,6 +149,7 @@ def _compact_profile(metric, profile, category, destination):
 
 
 async def compare_profiles(get, get_profile, suburbs, metrics, categories, destination):
+    suburbs = [_normalize_suburb(suburb) for suburb in suburbs]
     matches = await get("/api/suburbs/search/batch", names=[suburb.name for suburb in suburbs])
     if not isinstance(matches, list):
         return {"error": "search_unavailable", "message": "Suburb search is temporarily unavailable."}
@@ -115,16 +157,18 @@ async def compare_profiles(get, get_profile, suburbs, metrics, categories, desti
     lookup_slots = asyncio.Semaphore(6)
 
     async def resolve(query):
-        exact = [row for row in _in_state(query, matches) if row["salName"].casefold() == query.name.casefold()]
-        if len(exact) == 1:
-            return exact[0], None
+        exact = _exact_matches(query.name, _in_state(query, matches))
+        candidates = exact
         if not exact:
             async with lookup_slots:
                 suggestions = await get("/api/suburbs/search", q=query.name)
             if not isinstance(suggestions, list):
                 return None, {"requested": query.name, "searchUnavailable": True}
-            exact = _in_state(query, suggestions)
-        return None, {"requested": query.name, "candidates": [_location(row) for row in exact[:4]]}
+            candidates = _in_state(query, suggestions)
+            exact = _exact_matches(query.name, candidates)
+        if len(exact) == 1:
+            return exact[0], None
+        return None, {"requested": query.name, "candidates": [_location(row) for row in (exact or candidates)[:4]]}
 
     resolutions = await asyncio.gather(*(resolve(suburb) for suburb in suburbs))
     clarification = [issue for _, issue in resolutions if issue]
