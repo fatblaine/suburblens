@@ -107,8 +107,8 @@ def test_comparison_keeps_input_order_uses_batches_and_returns_partial_data(monk
 
 def test_comparison_asks_about_ambiguous_or_misspelled_names_before_fetching_profiles(monkeypatch):
     get = AsyncMock(side_effect=[
-        [_row("Richmond", "13300"), _row("Richmond", "22200", "Victoria")],
-        [_row("Glebe", "11703")],
+        [_row("Richmond (NSW)", "13375"), _row("Richmond (Vic.)", "22170", "Victoria")],
+        [_row("Glebe (NSW)", "11645")],
     ])
     monkeypatch.setattr(suburb_tools, "_get", get)
     result = asyncio.run(suburb_tools.compare_suburbs.ainvoke({
@@ -116,5 +116,87 @@ def test_comparison_asks_about_ambiguous_or_misspelled_names_before_fetching_pro
     }))
     same_name, typo = result["clarifySuburbs"]
     assert len(same_name["candidates"]) == 2
-    assert [candidate["salName"] for candidate in typo["candidates"]] == ["Glebe"]
+    assert [candidate["salName"] for candidate in typo["candidates"]] == ["Glebe (NSW)"]
     assert get.await_count == 2
+
+
+@pytest.mark.parametrize("names", [
+    ("Ashfield NSW", "Glebe NSW"),
+    ("Ashfield (NSW) - Greater Sydney", "Glebe (NSW) - Greater Sydney"),
+    ("Ashfield, New South Wales", "Glebe, New South Wales"),
+    ("Ashfield (NSW)", "Glebe (NSW)"),
+])
+def test_comparison_resolves_names_with_state_qualifiers(monkeypatch, names):
+    places = [
+        _row("Ashfield (NSW)", "10099"),
+        _row("Glebe (NSW)", "11645"),
+        _row("Ashfield", "20100", "Victoria"),
+        _row("Glebe", "21703", "Victoria"),
+    ]
+
+    async def get(path, **params):
+        if path == "/api/suburbs/search/batch":
+            assert params["names"] == ["Ashfield", "Glebe"]
+            return places
+        totals = {"/api/suburbs/10099/crime": 120, "/api/suburbs/11645/crime": 160}
+        return {"periods": [{"yearEnding": 2026, "total": totals[path]}]}
+
+    monkeypatch.setattr(suburb_tools, "_get", get)
+    result = asyncio.run(suburb_tools.compare_suburbs.ainvoke({
+        "suburbs": [{"name": name} for name in names], "metrics": ["crime"],
+    }))
+
+    assert [row["salName"] for row in result["suburbs"]] == ["Ashfield (NSW)", "Glebe (NSW)"]
+    assert [row["metrics"]["crime"]["totalIncidents"] for row in result["suburbs"]] == [120, 160]
+
+
+@pytest.mark.parametrize("glebe_in_batch", [True, False])
+def test_comparison_prefers_official_name_to_similar_suburbs(monkeypatch, glebe_in_batch):
+    ultimo = _row("Ultimo", "14024")
+    glebe = _row("Glebe (NSW)", "11645")
+
+    async def get(path, **params):
+        if path == "/api/suburbs/search/batch":
+            return [ultimo, glebe] if glebe_in_batch else [ultimo]
+        if path == "/api/suburbs/search":
+            assert not glebe_in_batch and params["q"] == "Glebe"
+            return [_row("Glenorie", "11677"), glebe]
+        totals = {"/api/suburbs/14024/crime": 20, "/api/suburbs/11645/crime": 30}
+        return {"periods": [{"yearEnding": 2026, "total": totals[path]}]}
+
+    monkeypatch.setattr(suburb_tools, "_get", get)
+    result = asyncio.run(suburb_tools.compare_suburbs.ainvoke({
+        "suburbs": [{"name": "Ultimo", "state": "NSW"}, {"name": "Glebe", "state": "NSW"}],
+        "metrics": ["crime"],
+    }))
+
+    assert [row["salName"] for row in result["suburbs"]] == ["Ultimo", "Glebe (NSW)"]
+    assert [row["metrics"]["crime"]["totalIncidents"] for row in result["suburbs"]] == [20, 30]
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("Bellfield", ["Bellfield (Banyule - Vic.)", "Bellfield (Darebin - Vic.)"]),
+    ("Bellfield (Banyule)", ["Bellfield (Banyule - Vic.)", "Carlton (Vic.)"]),
+])
+def test_comparison_preserves_local_area_qualifiers(monkeypatch, name, expected):
+    places = [
+        _row("Bellfield (Banyule - Vic.)", "20198", "Victoria"),
+        _row("Bellfield (Darebin - Vic.)", "20199", "Victoria"),
+        _row("Carlton (Vic.)", "20495", "Victoria"),
+    ]
+
+    async def get(path, **params):
+        if path == "/api/suburbs/search/batch":
+            return places
+        return {"periods": [{"yearEnding": 2026, "total": 20}]}
+
+    monkeypatch.setattr(suburb_tools, "_get", get)
+    result = asyncio.run(suburb_tools.compare_suburbs.ainvoke({
+        "suburbs": [{"name": name, "state": "VIC"}, {"name": "Carlton (Vic.)"}],
+        "metrics": ["crime"],
+    }))
+
+    if name == "Bellfield":
+        assert [row["salName"] for row in result["clarifySuburbs"][0]["candidates"]] == expected
+    else:
+        assert [row["salName"] for row in result["suburbs"]] == expected

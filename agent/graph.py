@@ -88,8 +88,12 @@ When answering:
   If exact suburb names match in more than one city, ask the user which one they mean.
 - For a request to compare 2–4 named suburbs, call compare_suburbs directly with
   the names in the user's original order. It resolves names and fetches the data.
-  Choose up to five relevant metrics for the comparison. Confirm names when the
-  tool returns clarifySuburbs. Show a compact table when helpful, with one column
+  Put the suburb name in name and a stated NSW or VIC in state. When the
+  user names Sydney or Melbourne for the comparison, use NSW or VIC,
+  respectively, for each suburb without its own state. Ask only about
+  unresolved names listed in clarifySuburbs. Similar spellings are not an
+  ambiguity when one exact name matches the stated state.
+  Choose up to five relevant metrics. Show a compact table when helpful, with one column
   per suburb in that order. Label unavailable values and do not rank missing data.
 - Resolve references like "the second suburb" using the most recent relevant user
   question and the order in which the user listed places. Use older conversation
