@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { track } from '../lib/analytics'
+import { CHAT_SIGN_IN_PATH, clearChatDraft, readChatDraft, saveChatDraft } from '../lib/chatSignIn'
 
 interface Message {
   id: number
@@ -151,37 +152,40 @@ function lookupFaq(text: string): string | null {
 
 /** `tall`: the home page's full-width Ask AI section: starts open, with a taller
  *  message area (shorter on phones so the input stays on screen). */
-export default function AgentChat({ tall = false }: { tall?: boolean } = {}) {
-  const { session, isGuest, user } = useAuth()
-  const navigate = useNavigate()
-  if (!session || isGuest || !user) {
-    return (
-      <div className="w-full">
-        <button
-          onClick={() => navigate('/login')}
-          className="w-full py-3.5 border border-white/15 hover:border-white/30 text-faint hover:text-fg font-display font-medium rounded-xl transition-colors"
-        >
-          <span aria-hidden="true">🔒</span> Log in to use the AI assistant
-        </button>
-      </div>
-    )
-  }
-
-  return <SignedInChat key={user.id} userId={user.id} tall={tall} />
+export default function AgentChat({ tall = false, restoreDraft = false }: { tall?: boolean; restoreDraft?: boolean } = {}) {
+  const { session, isGuest, user, loading: authLoading } = useAuth()
+  const userId = session && !isGuest ? user?.id : undefined
+  return <ChatPanel key={userId ?? 'public'} userId={userId} tall={tall} restoreDraft={restoreDraft} authLoading={authLoading} />
 }
 
-function SignedInChat({ userId, tall }: { userId: string; tall: boolean }) {
-  const [open, setOpen] = useState(tall)
+function ChatPanel({ userId, tall, restoreDraft, authLoading }: {
+  userId: string | undefined
+  tall: boolean
+  restoreDraft: boolean
+  authLoading: boolean
+}) {
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(tall || restoreDraft)
   const [messages, setMessages] = useState<Message[]>([])
-  const [input, setInput] = useState('')
+  const [input, setInput] = useState(() => restoreDraft ? readChatDraft() : '')
+  const [signInRequired, setSignInRequired] = useState(false)
   const [loading, setLoading] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const chatRequest = useRef<AbortController | null>(null)
-  const { quota, unavailable, exhausted, refresh, markExhausted } = useChatQuota(open)
+  const { quota, unavailable, exhausted, refresh, markExhausted } = useChatQuota(open && !!userId)
   const resetLabel = quota && `${SYDNEY_RESET.format(new Date(quota.resetsAt))} Sydney time`
+  const aiDisabled = authLoading || exhausted
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (restoreDraft && !authLoading) {
+      clearChatDraft()
+      inputRef.current?.scrollIntoView?.({ block: 'nearest' })
+    }
+  }, [restoreDraft, authLoading])
+
+  useEffect(() => {
+    if (messages.length > 0) bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' })
   }, [messages])
 
   useEffect(() => () => chatRequest.current?.abort(), [])
@@ -191,14 +195,21 @@ function SignedInChat({ userId, tall }: { userId: string; tall: boolean }) {
     if (!text || chatRequest.current) return
 
     const canned = lookupFaq(text)
-    if (exhausted && !canned) return
-
-    setInput('')
-
     if (canned) {
+      setInput('')
+      setSignInRequired(false)
       setMessages(prev => [...prev, { id: nextMsgId(), role: 'user', text }, { id: nextMsgId(), role: 'agent', text: canned }])
       return
     }
+    if (aiDisabled) return
+    if (!userId) {
+      setInput(textArg ?? input)
+      setSignInRequired(true)
+      return
+    }
+
+    setInput('')
+    setSignInRequired(false)
 
     // Real LLM question (FAQ short-circuits above never reach here). No text
     // content is sent — just the fact that a question was asked.
@@ -218,29 +229,46 @@ function SignedInChat({ userId, tall }: { userId: string; tall: boolean }) {
       })
     }
 
+    let refreshQuota = false
+    function requireSignIn() {
+      setMessages(prev => prev.slice(0, -2))
+      setInput(text)
+      setSignInRequired(true)
+    }
+
     try {
       // Always read the current (possibly just-refreshed) access token.
       const { data } = await supabase.auth.getSession()
       const token = data.session?.access_token
+      if (controller.signal.aborted) return
+      if (!token) {
+        requireSignIn()
+        return
+      }
 
+      refreshQuota = true
       const res = await fetch(`${AGENT_BASE}/chat`, {
         method: 'POST',
         signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          Authorization: `Bearer ${token}`,
         },
         // thread_id = user id so the agent's persisted history follows the
         // account across devices/reloads.
         body: JSON.stringify({ message: text, thread_id: userId }),
       })
 
+      if (res.status === 401 || res.status === 403) {
+        refreshQuota = false
+        requireSignIn()
+        return
+      }
+
       if (!res.ok || !res.body) {
         if (res.status === 429) markExhausted()
         setLastAgent(
-          res.status === 401 || res.status === 403
-            ? 'Please log in with an account to use the AI assistant.'
-            : res.status === 429
+          res.status === 429
             ? "You've used today's AI questions. The limit resets at midnight Sydney time."
             : res.status === 503 || res.status === 504
             ? 'The AI assistant is temporarily unavailable. Please try again in a moment.'
@@ -268,7 +296,7 @@ function SignedInChat({ userId, tall }: { userId: string; tall: boolean }) {
       chatRequest.current = null
       if (!controller.signal.aborted) {
         setLoading(false)
-        void refresh()
+        if (refreshQuota) void refresh()
       }
     }
   }
@@ -317,7 +345,7 @@ function SignedInChat({ userId, tall }: { userId: string; tall: boolean }) {
                       <button
                         key={q}
                         onClick={() => send(q)}
-                        disabled={loading || exhausted}
+                        disabled={loading || aiDisabled}
                         className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-white/10 text-faint hover:text-fg text-xs transition-colors text-left"
                       >
                         {q}
@@ -334,7 +362,7 @@ function SignedInChat({ userId, tall }: { userId: string; tall: boolean }) {
                       <button
                         key={q}
                         onClick={() => send(q)}
-                        disabled={loading || exhausted}
+                        disabled={loading || aiDisabled}
                         className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-white/10 text-faint hover:text-fg text-xs transition-colors text-left"
                       >
                         {q}
@@ -378,7 +406,7 @@ function SignedInChat({ userId, tall }: { userId: string; tall: boolean }) {
                 <button
                   key={q}
                   onClick={() => send(q)}
-                  disabled={loading || (exhausted && !lookupFaq(q))}
+                  disabled={loading || (aiDisabled && !lookupFaq(q))}
                   className="shrink-0 px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-white/10 text-faint hover:text-fg text-xs whitespace-nowrap transition-colors disabled:opacity-40"
                 >
                   {q}
@@ -387,25 +415,46 @@ function SignedInChat({ userId, tall }: { userId: string; tall: boolean }) {
             </div>
           )}
 
-          <p role="status" className="border-t border-white/[0.07] px-3 pt-2 font-mono text-xs text-muted">
+          {userId && <p role="status" className="border-t border-white/[0.07] px-3 pt-2 font-mono text-xs text-muted">
             {unavailable
               ? (exhausted ? 'Daily AI questions used · Resets at midnight Sydney time' : 'Remaining AI questions unavailable')
               : quota
                 ? `${quota.remaining} / ${quota.limit} AI questions left today · Resets ${resetLabel}`
                 : exhausted ? 'Daily AI questions used · Resets at midnight Sydney time' : 'Checking remaining AI questions…'}
-          </p>
+          </p>}
+          {signInRequired && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/[0.07] px-3 pt-2 text-sm">
+              <p role="status" className="text-muted">Sign in to ask the AI assistant.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  saveChatDraft(input)
+                  navigate(CHAT_SIGN_IN_PATH, { state: { reauthenticate: !!userId } })
+                }}
+                className="font-semibold text-lemon hover:underline"
+              >
+                Sign in
+              </button>
+            </div>
+          )}
           <div className="px-3 pb-3 pt-2 flex gap-2">
             <input
+              ref={inputRef}
               value={input}
-              onChange={e => setInput(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && !e.shiftKey && send()}
+              onChange={e => {
+                setInput(e.target.value)
+                setSignInRequired(false)
+              }}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) void send()
+              }}
               disabled={loading}
               placeholder="Ask about a suburb…"
               className="w-full px-4 py-3 rounded-xl bg-surface-2 border border-white/10 text-fg placeholder:text-dim focus:outline-none focus:border-lemon/60 text-base disabled:opacity-50"
             />
             <button
               onClick={() => send()}
-              disabled={loading || !input.trim() || (exhausted && !lookupFaq(input))}
+              disabled={loading || !input.trim() || (aiDisabled && !lookupFaq(input))}
               className="px-5 py-3 bg-lemon hover:brightness-95 text-ink font-display font-semibold rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Send

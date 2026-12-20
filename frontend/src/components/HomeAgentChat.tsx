@@ -1,34 +1,33 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { useAuth } from '../auth/AuthProvider'
+import { useLocation } from 'react-router-dom'
+import { CHAT_RETURN_HASH } from '../lib/chatSignIn'
 import LoadErrorBoundary from './LoadErrorBoundary'
 
 const AgentChat = lazy(() => import('./AgentChat'))
 
 export default function HomeAgentChat() {
-  const { session, isGuest } = useAuth()
+  const { hash } = useLocation()
   const ref = useRef<HTMLDivElement>(null)
   const [requested, setRequested] = useState(false)
-  const canChat = !!session && !isGuest
+  const returningFromSignIn = hash === CHAT_RETURN_HASH
+  const shouldLoad = requested || returningFromSignIn
 
   useEffect(() => {
-    if (!canChat || requested || !ref.current || typeof IntersectionObserver === 'undefined') return
+    if (shouldLoad || !ref.current || typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) setRequested(true)
     }, { rootMargin: '150px' })
     observer.observe(ref.current)
     return () => observer.disconnect()
-  }, [canChat, requested])
+  }, [shouldLoad])
 
   const control = 'block w-full rounded-xl border border-white/15 py-3.5 text-center text-sm font-semibold text-fg'
-  if (!canChat) return <Link to="/login" className={control}>Log in to use the AI assistant</Link>
-
   return (
-    <div ref={ref} className={requested ? undefined : "min-h-[352px] sm:min-h-[492px]"}>
-      {requested ? (
+    <div ref={ref} className={shouldLoad ? undefined : "min-h-[352px] sm:min-h-[492px]"}>
+      {shouldLoad ? (
         <LoadErrorBoundary>
           <Suspense fallback={<p role="status" className="min-h-[352px] p-4 text-muted sm:min-h-[492px]">Loading assistant…</p>}>
-            <AgentChat tall />
+            <AgentChat tall restoreDraft={returningFromSignIn} />
           </Suspense>
         </LoadErrorBoundary>
       ) : (
