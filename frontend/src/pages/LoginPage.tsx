@@ -1,17 +1,25 @@
 import { useState, useEffect } from 'react'
 import type { FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
+import { CHAT_RETURN_HASH, readChatDraft } from '../lib/chatSignIn'
 
 export default function LoginPage() {
   const { session, isGuest, signInWithPassword, signUp, sendPasswordReset, signInAsGuest } = useAuth()
   const navigate = useNavigate()
+  const { state } = useLocation()
+  const [searchParams] = useSearchParams()
+  // A confirmation link opened in this tab returns to /login without the query parameter.
+  const fromChat = searchParams.get('from') === 'chat' || !!readChatDraft()
+  const returnTo = fromChat ? `/${CHAT_RETURN_HASH}` : '/'
+  const reauthenticate = fromChat && state?.reauthenticate === true
   const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
   const [busy, setBusy] = useState(false)
+  const [signedInHere, setSignedInHere] = useState(false)
   // Set when the user explicitly chooses "Continue as guest" so we redirect them
   // home once the (async) session lands — without auto-bouncing an existing guest
   // who opened /login on purpose to upgrade to a real account.
@@ -19,16 +27,16 @@ export default function LoginPage() {
   // Drives the fade-out before we hand off to the home page.
   const [leaving, setLeaving] = useState(false)
 
-  // Registered users skip the login screen; a just-signed-in guest is sent home too.
+  // When chat rejected the current session, wait for a new sign-in before returning.
   // Fade the login screen out first, then navigate once the transition has played.
   useEffect(() => {
-    if (session && (!isGuest || pendingGuest)) {
+    if (session && (isGuest ? pendingGuest : !reauthenticate || signedInHere)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- 触发淡出动画确实需要 state
       setLeaving(true)
-      const t = setTimeout(() => navigate('/', { replace: true }), 550)
+      const t = setTimeout(() => navigate(returnTo, { replace: true }), 550)
       return () => clearTimeout(t)
     }
-  }, [session, isGuest, pendingGuest, navigate])
+  }, [session, isGuest, pendingGuest, reauthenticate, signedInHere, navigate, returnTo])
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -36,6 +44,7 @@ export default function LoginPage() {
     try {
       if (mode === 'login') {
         await signInWithPassword(email, password)
+        setSignedInHere(true)
       } else if (mode === 'forgot') {
         await sendPasswordReset(email)
         // Neutral wording on purpose: Supabase does not reveal whether the email
@@ -48,6 +57,8 @@ export default function LoginPage() {
           // "Confirm email" is on: no session yet — send them to verify, don't redirect.
           setInfo('Account created. We sent a confirmation link to your email — click it to activate your account, then sign in.')
           setMode('login')
+        } else {
+          setSignedInHere(true)
         }
         // Otherwise confirmation is off and the session lands automatically → the
         // redirect effect takes them home.
@@ -116,7 +127,7 @@ export default function LoginPage() {
           <p className="text-sm text-faint mb-8">
             {mode === 'forgot'
               ? "Enter your email and we'll send you a reset link."
-              : 'Sign in to save and compare your suburbs.'}
+              : fromChat ? 'Sign in to ask the AI assistant.' : 'Sign in to save and compare your suburbs.'}
           </p>
 
           <form onSubmit={handleSubmit} className="space-y-5">
